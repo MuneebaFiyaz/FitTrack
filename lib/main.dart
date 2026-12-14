@@ -15,40 +15,47 @@ class FitTrackApp extends StatefulWidget {
 class _FitTrackAppState extends State<FitTrackApp> {
   ThemeMode themeMode = ThemeMode.system;
 
-  void changeTheme(ThemeMode mode) {
+  void changeTheme(ThemeMode newTheme) {
     setState(() {
-      themeMode = mode;
+      themeMode = newTheme;
     });
   }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'FitTrack',
       debugShowCheckedModeBanner: false,
+      title: 'FitTrack',
       themeMode: themeMode,
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
+        brightness: Brightness.light,
+        colorSchemeSeed: Colors.green,
         useMaterial3: true,
       ),
       darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.blue,
-          brightness: Brightness.dark,
-        ),
+        brightness: Brightness.dark,
+        colorSchemeSeed: Colors.green,
         useMaterial3: true,
       ),
       home: MainScreen(
-        changeTheme: changeTheme,
+        themeMode: themeMode,
+        onThemeChanged: changeTheme,
       ),
     );
   }
 }
 
-class MainScreen extends StatefulWidget {
-  final Function(ThemeMode) changeTheme;
+// Main screen and navigation
 
-  const MainScreen({super.key, required this.changeTheme});
+class MainScreen extends StatefulWidget {
+  final ThemeMode themeMode;
+  final Function(ThemeMode) onThemeChanged;
+
+  const MainScreen({
+    super.key,
+    required this.themeMode,
+    required this.onThemeChanged,
+  });
 
   @override
   State<MainScreen> createState() => _MainScreenState();
@@ -56,6 +63,14 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   int selectedIndex = 0;
+
+  final List<Widget> screens = [
+    const DashboardScreen(),
+    const ActivitiesScreen(),
+    const WaterScreen(),
+    const MealsScreen(),
+    const ProgressScreen(),
+  ];
 
   final List<String> titles = [
     'FitTrack',
@@ -65,32 +80,27 @@ class _MainScreenState extends State<MainScreen> {
     'Progress',
   ];
 
+  void openSettings() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => SettingsScreen(
+          themeMode: widget.themeMode,
+          onThemeChanged: widget.onThemeChanged,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final screens = [
-      const DashboardScreen(),
-      const ActivitiesScreen(),
-      const WaterScreen(),
-      const MealsScreen(),
-      const ProgressScreen(),
-    ];
-
     return Scaffold(
       appBar: AppBar(
         title: Text(titles[selectedIndex]),
         actions: [
           IconButton(
+            onPressed: openSettings,
             icon: const Icon(Icons.settings),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => SettingsScreen(
-                    changeTheme: widget.changeTheme,
-                  ),
-                ),
-              );
-            },
           ),
         ],
       ),
@@ -108,7 +118,7 @@ class _MainScreenState extends State<MainScreen> {
             label: 'Home',
           ),
           NavigationDestination(
-            icon: Icon(Icons.directions_run),
+            icon: Icon(Icons.directions_walk),
             label: 'Activities',
           ),
           NavigationDestination(
@@ -129,50 +139,7 @@ class _MainScreenState extends State<MainScreen> {
   }
 }
 
-// Dashboard Screen
-
-class DashboardScreen extends StatelessWidget {
-  const DashboardScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Welcome back!',
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 8),
-          const Text('Keep working towards your fitness goals.'),
-          const SizedBox(height: 20),
-          const SummaryCard(
-            title: 'Steps',
-            value: '0 / 10,000',
-            icon: Icons.directions_walk,
-          ),
-          const SummaryCard(
-            title: 'Water Intake',
-            value: '0 / 2,500 ml',
-            icon: Icons.water_drop,
-          ),
-          const SummaryCard(
-            title: 'Calories',
-            value: '0 / 500 kcal',
-            icon: Icons.local_fire_department,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// Reusable Summary Card
+// Reusable summary card
 
 class SummaryCard extends StatelessWidget {
   final String title;
@@ -189,16 +156,71 @@ class SummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      child: ListTile(
-        leading: Icon(icon, size: 30),
-        title: Text(title),
-        subtitle: Text(value),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Row(
+          children: [
+            Icon(icon, size: 35, color: Colors.green),
+            const SizedBox(width: 15),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title),
+                const SizedBox(height: 5),
+                Text(
+                  value,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-// Activities Screen
+// Dashboard
+
+class DashboardScreen extends StatelessWidget {
+  const DashboardScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: const [
+        Text(
+          'Welcome back!',
+          style: TextStyle(
+            fontSize: 25,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        SizedBox(height: 8),
+        Text('Here is your daily fitness summary.'),
+        SizedBox(height: 20),
+        SummaryCard(
+          title: 'Steps',
+          value: '0 / 10000',
+          icon: Icons.directions_walk,
+        ),
+        SummaryCard(
+          title: 'Water',
+          value: '0 / 2500 ml',
+          icon: Icons.water_drop,
+        ),
+        SummaryCard(
+          title: 'Calories',
+          value: '0 / 500 kcal',
+          icon: Icons.local_fire_department,
+        ),
+      ],
+    );
+  }
+}
+
+// Activities screen
 
 class ActivitiesScreen extends StatefulWidget {
   const ActivitiesScreen({super.key});
@@ -208,29 +230,33 @@ class ActivitiesScreen extends StatefulWidget {
 }
 
 class _ActivitiesScreenState extends State<ActivitiesScreen> {
-  final List<Map<String, String>> activities = [];
+  final List<Map<String, dynamic>> activities = [];
 
-  void showActivityDialog({int? index}) {
+  Future<void> showActivityDialog({int? index}) async {
     final nameController = TextEditingController(
-      text: index == null ? '' : activities[index]['name'] ?? '',
+      text: index == null ? '' : activities[index]['name'],
     );
 
     final durationController = TextEditingController(
-      text: index == null ? '' : activities[index]['duration'] ?? '',
+      text: index == null
+          ? ''
+          : activities[index]['duration'].toString(),
     );
 
-    showDialog(
+    final result = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: Text(index == null ? 'Add Activity' : 'Edit Activity'),
+          title: Text(
+            index == null ? 'Add Activity' : 'Edit Activity',
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
                 controller: nameController,
                 decoration: const InputDecoration(
-                  labelText: 'Activity Name',
+                  labelText: 'Activity name',
                 ),
               ),
               TextField(
@@ -244,50 +270,51 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
+              onPressed: () {
+                Navigator.pop(dialogContext);
+              },
               child: const Text('Cancel'),
             ),
             ElevatedButton(
               onPressed: () {
-                String name = nameController.text.trim();
-                int? duration = int.tryParse(
-                  durationController.text.trim(),
-                );
+                final name = nameController.text.trim();
+                final duration =
+                int.tryParse(durationController.text);
 
-                if (name.isEmpty || duration == null || duration <= 0) {
+                if (name.isEmpty ||
+                    duration == null ||
+                    duration <= 0) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
-                      content: Text('Enter a valid name and duration.'),
+                      content: Text(
+                        'Enter a name and a valid duration.',
+                      ),
                     ),
                   );
                   return;
                 }
 
-                setState(() {
-                  if (index == null) {
-                    activities.add({
-                      'name': name,
-                      'duration': duration.toString(),
-                    });
-                  } else {
-                    activities[index] = {
-                      'name': name,
-                      'duration': duration.toString(),
-                    };
-                  }
+                Navigator.pop(dialogContext, {
+                  'name': name,
+                  'duration': duration,
                 });
-
-                Navigator.pop(dialogContext);
               },
               child: const Text('Save'),
             ),
           ],
         );
       },
-    ).then((_) {
-      nameController.dispose();
-      durationController.dispose();
-    });
+    );
+
+    if (result != null) {
+      setState(() {
+        if (index == null) {
+          activities.add(result);
+        } else {
+          activities[index] = result;
+        }
+      });
+    }
   }
 
   void deleteActivity(int index) {
@@ -306,13 +333,15 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
           : ListView.builder(
         itemCount: activities.length,
         itemBuilder: (context, index) {
+          final activity = activities[index];
+
           return Card(
             margin: const EdgeInsets.all(8),
             child: ListTile(
-              leading: const Icon(Icons.directions_run),
-              title: Text(activities[index]['name'] ?? ''),
+              leading: const Icon(Icons.directions_walk),
+              title: Text(activity['name']),
               subtitle: Text(
-                '${activities[index]['duration']} minutes',
+                '${activity['duration']} minutes',
               ),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -343,7 +372,7 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
   }
 }
 
-// Water Tracker Screen
+// Water tracker screen
 
 class WaterScreen extends StatefulWidget {
   const WaterScreen({super.key});
@@ -354,10 +383,9 @@ class WaterScreen extends StatefulWidget {
 
 class _WaterScreenState extends State<WaterScreen> {
   final List<int> waterEntries = [];
-  final int dailyGoal = 2500;
 
   int get totalWater {
-    return waterEntries.fold(0, (sum, amount) => sum + amount);
+    return waterEntries.fold(0, (total, amount) => total + amount);
   }
 
   void addWater(int amount) {
@@ -374,93 +402,254 @@ class _WaterScreenState extends State<WaterScreen> {
 
   @override
   Widget build(BuildContext context) {
-    double progress = (totalWater / dailyGoal).clamp(0.0, 1.0);
+    double progress = (totalWater / 2500).clamp(0.0, 1.0);
+
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '$totalWater / 2500 ml',
+            style: Theme.of(context).textTheme.headlineMedium,
+          ),
+          const SizedBox(height: 15),
+          LinearProgressIndicator(value: progress),
+          const SizedBox(height: 20),
+          const Text(
+            'Add water',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: () => addWater(250),
+                  child: const Text('+ 250 ml'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: () => addWater(500),
+                  child: const Text('+ 500 ml'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          const Text(
+            'Water History',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          Expanded(
+            child: waterEntries.isEmpty
+                ? const Center(
+              child: Text('No water entries yet.'),
+            )
+                : ListView.builder(
+              itemCount: waterEntries.length,
+              itemBuilder: (context, index) {
+                return Card(
+                  child: ListTile(
+                    leading: const Icon(
+                      Icons.water_drop,
+                      color: Colors.blue,
+                    ),
+                    title: Text(
+                      '${waterEntries[index]} ml',
+                    ),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete),
+                      onPressed: () {
+                        deleteWater(index);
+                      },
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// Meal tracker screen
+
+class MealsScreen extends StatefulWidget {
+  const MealsScreen({super.key});
+
+  @override
+  State<MealsScreen> createState() => _MealsScreenState();
+}
+
+class _MealsScreenState extends State<MealsScreen> {
+  final List<Map<String, dynamic>> meals = [];
+
+  int get totalCalories {
+    return meals.fold(
+      0,
+          (total, meal) => total + (meal['calories'] as int),
+    );
+  }
+
+  Future<void> showMealDialog({int? index}) async {
+    final nameController = TextEditingController(
+      text: index == null ? '' : meals[index]['name'],
+    );
+
+    final caloriesController = TextEditingController(
+      text: index == null
+          ? ''
+          : meals[index]['calories'].toString(),
+    );
+
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: Text(
+            index == null ? 'Add Meal' : 'Edit Meal',
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameController,
+                decoration: const InputDecoration(
+                  labelText: 'Meal name',
+                ),
+              ),
+              TextField(
+                controller: caloriesController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Calories (kcal)',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+              },
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final name = nameController.text.trim();
+                final calories =
+                int.tryParse(caloriesController.text);
+
+                if (name.isEmpty ||
+                    calories == null ||
+                    calories <= 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Enter a meal name and valid calories.',
+                      ),
+                    ),
+                  );
+                  return;
+                }
+
+                Navigator.pop(dialogContext, {
+                  'name': name,
+                  'calories': calories,
+                });
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (result != null) {
+      setState(() {
+        if (index == null) {
+          meals.add(result);
+        } else {
+          meals[index] = result;
+        }
+      });
+    }
+  }
+
+  void deleteMeal(int index) {
+    setState(() {
+      meals.removeAt(index);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    double progress = (totalCalories / 500).clamp(0.0, 1.0);
 
     return Scaffold(
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  children: [
-                    const Text(
-                      'Daily Water Intake',
-                      style: TextStyle(fontSize: 18),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      '$totalWater / $dailyGoal ml',
-                      style: const TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 15),
-                    LinearProgressIndicator(value: progress),
-                    const SizedBox(height: 8),
-                    Text('${(progress * 100).round()}% completed'),
-                  ],
-                ),
-              ),
+            Text(
+              '$totalCalories / 500 kcal',
+              style: Theme.of(context).textTheme.headlineMedium,
             ),
+            const SizedBox(height: 15),
+            LinearProgressIndicator(value: progress),
             const SizedBox(height: 20),
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Add Water',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () => addWater(250),
-                    child: const Text('+250 ml'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () => addWater(500),
-                    child: const Text('+500 ml'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Water History',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
+            const Text(
+              'Meal History',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
               ),
             ),
             Expanded(
-              child: waterEntries.isEmpty
+              child: meals.isEmpty
                   ? const Center(
-                child: Text('No water entries yet.'),
+                child: Text('No meals added yet.'),
               )
                   : ListView.builder(
-                itemCount: waterEntries.length,
+                itemCount: meals.length,
                 itemBuilder: (context, index) {
+                  final meal = meals[index];
+
                   return Card(
                     child: ListTile(
-                      leading: const Icon(Icons.water_drop),
-                      title: Text('${waterEntries[index]} ml'),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.delete),
-                        onPressed: () => deleteWater(index),
+                      leading: const Icon(Icons.restaurant),
+                      title: Text(meal['name']),
+                      subtitle: Text(
+                        '${meal['calories']} kcal',
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.edit),
+                            onPressed: () {
+                              showMealDialog(index: index);
+                            },
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.delete),
+                            onPressed: () {
+                              deleteMeal(index);
+                            },
+                          ),
+                        ],
                       ),
                     ),
                   );
@@ -470,24 +659,15 @@ class _WaterScreenState extends State<WaterScreen> {
           ],
         ),
       ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => showMealDialog(),
+        child: const Icon(Icons.add),
+      ),
     );
   }
 }
 
-// Meals Screen
-
-class MealsScreen extends StatelessWidget {
-  const MealsScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return const Center(
-      child: Text('Meal Tracker coming soon.'),
-    );
-  }
-}
-
-// Progress Screen
+// Progress screen
 
 class ProgressScreen extends StatelessWidget {
   const ProgressScreen({super.key});
@@ -495,19 +675,24 @@ class ProgressScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const Center(
-      child: Text('Your progress will appear here.'),
+      child: Text(
+        'Your progress will appear here.',
+        style: TextStyle(fontSize: 18),
+      ),
     );
   }
 }
 
-// Settings Screen
+// Settings screen
 
 class SettingsScreen extends StatelessWidget {
-  final Function(ThemeMode) changeTheme;
+  final ThemeMode themeMode;
+  final Function(ThemeMode) onThemeChanged;
 
   const SettingsScreen({
     super.key,
-    required this.changeTheme,
+    required this.themeMode,
+    required this.onThemeChanged,
   });
 
   @override
@@ -516,35 +701,45 @@ class SettingsScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Settings'),
       ),
-      body: Column(
+      body: ListView(
         children: [
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text(
+              'Appearance',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
           RadioListTile<ThemeMode>(
             title: const Text('System Default'),
             value: ThemeMode.system,
-            groupValue: ThemeMode.system,
+            groupValue: themeMode,
             onChanged: (value) {
               if (value != null) {
-                changeTheme(value);
+                onThemeChanged(value);
               }
             },
           ),
           RadioListTile<ThemeMode>(
             title: const Text('Light Mode'),
             value: ThemeMode.light,
-            groupValue: ThemeMode.system,
+            groupValue: themeMode,
             onChanged: (value) {
               if (value != null) {
-                changeTheme(value);
+                onThemeChanged(value);
               }
             },
           ),
           RadioListTile<ThemeMode>(
             title: const Text('Dark Mode'),
             value: ThemeMode.dark,
-            groupValue: ThemeMode.system,
+            groupValue: themeMode,
             onChanged: (value) {
               if (value != null) {
-                changeTheme(value);
+                onThemeChanged(value);
               }
             },
           ),
