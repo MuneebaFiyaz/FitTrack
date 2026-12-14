@@ -154,7 +154,6 @@ class DashboardScreen extends StatelessWidget {
           const SizedBox(height: 8),
           const Text('Here is your daily activity summary.'),
           const SizedBox(height: 20),
-
           const SummaryCard(
             icon: Icons.directions_walk,
             title: 'Steps',
@@ -201,15 +200,168 @@ class SummaryCard extends StatelessWidget {
   }
 }
 
-class ActivitiesScreen extends StatelessWidget {
+// Activities screen with add, view, edit and delete functions.
+
+class ActivitiesScreen extends StatefulWidget {
   const ActivitiesScreen({super.key});
 
   @override
+  State<ActivitiesScreen> createState() => _ActivitiesScreenState();
+}
+
+class _ActivitiesScreenState extends State<ActivitiesScreen> {
+  final List<Map<String, String>> activities = [];
+
+  Future<void> showActivityDialog({int? index}) async {
+    final nameController = TextEditingController(
+      text: index == null ? '' : activities[index]['name'],
+    );
+
+    final durationController = TextEditingController(
+      text: index == null ? '' : activities[index]['duration'],
+    );
+
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: Text(index == null ? 'Add Activity' : 'Edit Activity'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameController,
+                decoration: const InputDecoration(
+                  labelText: 'Activity Name',
+                  hintText: 'Example: Walking',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: durationController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Duration (minutes)',
+                  hintText: 'Example: 30',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, false);
+              },
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                String name = nameController.text.trim();
+                int? duration =
+                int.tryParse(durationController.text.trim());
+
+                if (name.isEmpty || duration == null || duration <= 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Enter a valid name and duration.'),
+                    ),
+                  );
+                  return;
+                }
+
+                Navigator.pop(dialogContext, true);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (result == true && mounted) {
+      String name = nameController.text.trim();
+      String duration = durationController.text.trim();
+
+      setState(() {
+        if (index == null) {
+          activities.add({
+            'name': name,
+            'duration': duration,
+          });
+        } else {
+          activities[index] = {
+            'name': name,
+            'duration': duration,
+          };
+        }
+      });
+    }
+
+    nameController.dispose();
+    durationController.dispose();
+  }
+
+  void deleteActivity(int index) {
+    setState(() {
+      activities.removeAt(index);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return const Center(
-      child: Text(
-        'Your Activities will appear here.',
-        style: TextStyle(fontSize: 18),
+    return Scaffold(
+      body: activities.isEmpty
+          ? const Center(
+        child: Text(
+          'No activities added yet.\nTap + to add an activity.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 16),
+        ),
+      )
+          : ListView.builder(
+        padding: const EdgeInsets.all(12),
+        itemCount: activities.length,
+        itemBuilder: (context, index) {
+          return Card(
+            margin: const EdgeInsets.only(bottom: 10),
+            child: ListTile(
+              leading: const Icon(
+                Icons.fitness_center,
+                color: Colors.teal,
+              ),
+              title: Text(activities[index]['name']!),
+              subtitle: Text(
+                '${activities[index]['duration']} minutes',
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.edit),
+                    onPressed: () {
+                      showActivityDialog(index: index);
+                    },
+                  ),
+                  IconButton(
+                    icon: const Icon(
+                      Icons.delete,
+                      color: Colors.red,
+                    ),
+                    onPressed: () {
+                      deleteActivity(index);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () {
+          showActivityDialog();
+        },
+        child: const Icon(Icons.add),
       ),
     );
   }
@@ -286,7 +438,6 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 10),
-
             RadioListTile<ThemeMode>(
               title: const Text('System Default'),
               value: ThemeMode.system,
@@ -295,7 +446,6 @@ class SettingsScreen extends StatelessWidget {
                 changeTheme(value!);
               },
             ),
-
             RadioListTile<ThemeMode>(
               title: const Text('Light Mode'),
               value: ThemeMode.light,
@@ -304,7 +454,6 @@ class SettingsScreen extends StatelessWidget {
                 changeTheme(value!);
               },
             ),
-
             RadioListTile<ThemeMode>(
               title: const Text('Dark Mode'),
               value: ThemeMode.dark,
