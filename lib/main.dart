@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import 'database_helper.dart';
 
 void main() {
   runApp(const FitTrackApp());
@@ -104,7 +105,10 @@ class _MainScreenState extends State<MainScreen> {
           ),
         ],
       ),
-      body: screens[selectedIndex],
+      body: IndexedStack(
+        index: selectedIndex,
+        children: screens,
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: selectedIndex,
         onDestinationSelected: (index) {
@@ -232,6 +236,23 @@ class ActivitiesScreen extends StatefulWidget {
 class _ActivitiesScreenState extends State<ActivitiesScreen> {
   final List<Map<String, dynamic>> activities = [];
 
+  @override
+  void initState() {
+    super.initState();
+    loadActivities();
+  }
+
+  Future<void> loadActivities() async {
+    final data = await DatabaseHelper.instance.getActivities();
+
+    if (!mounted) return;
+
+    setState(() {
+      activities.clear();
+      activities.addAll(data);
+    });
+  }
+
   Future<void> showActivityDialog({int? index}) async {
     final nameController = TextEditingController(
       text: index == null ? '' : activities[index]['name'],
@@ -247,9 +268,7 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: Text(
-            index == null ? 'Add Activity' : 'Edit Activity',
-          ),
+          title: Text(index == null ? 'Add Activity' : 'Edit Activity'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -278,17 +297,12 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
             ElevatedButton(
               onPressed: () {
                 final name = nameController.text.trim();
-                final duration =
-                int.tryParse(durationController.text);
+                final duration = int.tryParse(durationController.text);
 
-                if (name.isEmpty ||
-                    duration == null ||
-                    duration <= 0) {
+                if (name.isEmpty || duration == null || duration <= 0) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
-                      content: Text(
-                        'Enter a name and a valid duration.',
-                      ),
+                      content: Text('Enter a name and a valid duration.'),
                     ),
                   );
                   return;
@@ -307,20 +321,22 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
     );
 
     if (result != null) {
-      setState(() {
-        if (index == null) {
-          activities.add(result);
-        } else {
-          activities[index] = result;
-        }
-      });
+      if (index == null) {
+        await DatabaseHelper.instance.insertActivity(result);
+      } else {
+        final id = activities[index]['id'] as int;
+        await DatabaseHelper.instance.updateActivity(id, result);
+      }
+
+      await loadActivities();
     }
   }
 
-  void deleteActivity(int index) {
-    setState(() {
-      activities.removeAt(index);
-    });
+  Future<void> deleteActivity(int index) async {
+    final id = activities[index]['id'] as int;
+
+    await DatabaseHelper.instance.deleteActivity(id);
+    await loadActivities();
   }
 
   @override
@@ -340,9 +356,7 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
             child: ListTile(
               leading: const Icon(Icons.directions_walk),
               title: Text(activity['name']),
-              subtitle: Text(
-                '${activity['duration']} minutes',
-              ),
+              subtitle: Text('${activity['duration']} minutes'),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -382,22 +396,42 @@ class WaterScreen extends StatefulWidget {
 }
 
 class _WaterScreenState extends State<WaterScreen> {
-  final List<int> waterEntries = [];
+  final List<Map<String, dynamic>> waterEntries = [];
+
+  @override
+  void initState() {
+    super.initState();
+    loadWaterEntries();
+  }
+
+  Future<void> loadWaterEntries() async {
+    final data = await DatabaseHelper.instance.getWaterEntries();
+
+    if (!mounted) return;
+
+    setState(() {
+      waterEntries.clear();
+      waterEntries.addAll(data);
+    });
+  }
 
   int get totalWater {
-    return waterEntries.fold(0, (total, amount) => total + amount);
+    return waterEntries.fold(
+      0,
+          (total, entry) => total + (entry['amount'] as int),
+    );
   }
 
-  void addWater(int amount) {
-    setState(() {
-      waterEntries.add(amount);
-    });
+  Future<void> addWater(int amount) async {
+    await DatabaseHelper.instance.insertWater(amount);
+    await loadWaterEntries();
   }
 
-  void deleteWater(int index) {
-    setState(() {
-      waterEntries.removeAt(index);
-    });
+  Future<void> deleteWater(int index) async {
+    final id = waterEntries[index]['id'] as int;
+
+    await DatabaseHelper.instance.deleteWater(id);
+    await loadWaterEntries();
   }
 
   @override
@@ -464,7 +498,7 @@ class _WaterScreenState extends State<WaterScreen> {
                       color: Colors.blue,
                     ),
                     title: Text(
-                      '${waterEntries[index]} ml',
+                      '${waterEntries[index]['amount']} ml',
                     ),
                     trailing: IconButton(
                       icon: const Icon(Icons.delete),
@@ -495,6 +529,23 @@ class MealsScreen extends StatefulWidget {
 class _MealsScreenState extends State<MealsScreen> {
   final List<Map<String, dynamic>> meals = [];
 
+  @override
+  void initState() {
+    super.initState();
+    loadMeals();
+  }
+
+  Future<void> loadMeals() async {
+    final data = await DatabaseHelper.instance.getMeals();
+
+    if (!mounted) return;
+
+    setState(() {
+      meals.clear();
+      meals.addAll(data);
+    });
+  }
+
   int get totalCalories {
     return meals.fold(
       0,
@@ -517,9 +568,7 @@ class _MealsScreenState extends State<MealsScreen> {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: Text(
-            index == null ? 'Add Meal' : 'Edit Meal',
-          ),
+          title: Text(index == null ? 'Add Meal' : 'Edit Meal'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -548,12 +597,9 @@ class _MealsScreenState extends State<MealsScreen> {
             ElevatedButton(
               onPressed: () {
                 final name = nameController.text.trim();
-                final calories =
-                int.tryParse(caloriesController.text);
+                final calories = int.tryParse(caloriesController.text);
 
-                if (name.isEmpty ||
-                    calories == null ||
-                    calories <= 0) {
+                if (name.isEmpty || calories == null || calories <= 0) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text(
@@ -577,20 +623,22 @@ class _MealsScreenState extends State<MealsScreen> {
     );
 
     if (result != null) {
-      setState(() {
-        if (index == null) {
-          meals.add(result);
-        } else {
-          meals[index] = result;
-        }
-      });
+      if (index == null) {
+        await DatabaseHelper.instance.insertMeal(result);
+      } else {
+        final id = meals[index]['id'] as int;
+        await DatabaseHelper.instance.updateMeal(id, result);
+      }
+
+      await loadMeals();
     }
   }
 
-  void deleteMeal(int index) {
-    setState(() {
-      meals.removeAt(index);
-    });
+  Future<void> deleteMeal(int index) async {
+    final id = meals[index]['id'] as int;
+
+    await DatabaseHelper.instance.deleteMeal(id);
+    await loadMeals();
   }
 
   @override
@@ -631,9 +679,7 @@ class _MealsScreenState extends State<MealsScreen> {
                     child: ListTile(
                       leading: const Icon(Icons.restaurant),
                       title: Text(meal['name']),
-                      subtitle: Text(
-                        '${meal['calories']} kcal',
-                      ),
+                      subtitle: Text('${meal['calories']} kcal'),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
