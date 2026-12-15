@@ -302,7 +302,9 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
                 if (name.isEmpty || duration == null || duration <= 0) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
-                      content: Text('Enter a name and a valid duration.'),
+                      content: Text(
+                        'Enter a name and a valid duration.',
+                      ),
                     ),
                   );
                   return;
@@ -330,6 +332,9 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
 
       await loadActivities();
     }
+
+    nameController.dispose();
+    durationController.dispose();
   }
 
   Future<void> deleteActivity(int index) async {
@@ -632,6 +637,9 @@ class _MealsScreenState extends State<MealsScreen> {
 
       await loadMeals();
     }
+
+    nameController.dispose();
+    caloriesController.dispose();
   }
 
   Future<void> deleteMeal(int index) async {
@@ -715,15 +723,131 @@ class _MealsScreenState extends State<MealsScreen> {
 
 // Progress screen
 
-class ProgressScreen extends StatelessWidget {
+class ProgressScreen extends StatefulWidget {
   const ProgressScreen({super.key});
 
   @override
+  State<ProgressScreen> createState() => _ProgressScreenState();
+}
+
+class _ProgressScreenState extends State<ProgressScreen> {
+  int totalActivities = 0;
+  int totalMinutes = 0;
+  int totalWater = 0;
+  int totalCalories = 0;
+
+  bool isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    loadProgress();
+  }
+
+  Future<void> loadProgress() async {
+    setState(() {
+      isLoading = true;
+    });
+
+    try {
+      final activities =
+      await DatabaseHelper.instance.getActivities();
+
+      final waterEntries =
+      await DatabaseHelper.instance.getWaterEntries();
+
+      final meals =
+      await DatabaseHelper.instance.getMeals();
+
+      if (!mounted) return;
+
+      setState(() {
+        totalActivities = activities.length;
+
+        totalMinutes = activities.fold(
+          0,
+              (total, activity) =>
+          total + (activity['duration'] as int),
+        );
+
+        totalWater = waterEntries.fold(
+          0,
+              (total, entry) =>
+          total + (entry['amount'] as int),
+        );
+
+        totalCalories = meals.fold(
+          0,
+              (total, meal) =>
+          total + (meal['calories'] as int),
+        );
+
+        isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        isLoading = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to load progress.'),
+        ),
+      );
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return const Center(
-      child: Text(
-        'Your progress will appear here.',
-        style: TextStyle(fontSize: 18),
+    if (isLoading) {
+      return const Center(
+        child: CircularProgressIndicator(),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: loadProgress,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(
+            'Your Progress',
+            style: Theme.of(context).textTheme.headlineMedium,
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Here is a summary of your recorded activities.',
+          ),
+          const SizedBox(height: 20),
+          SummaryCard(
+            title: 'Activities Completed',
+            value: totalActivities.toString(),
+            icon: Icons.directions_walk,
+          ),
+          SummaryCard(
+            title: 'Exercise Duration',
+            value: '$totalMinutes minutes',
+            icon: Icons.timer,
+          ),
+          SummaryCard(
+            title: 'Water Consumed',
+            value: '$totalWater ml',
+            icon: Icons.water_drop,
+          ),
+          SummaryCard(
+            title: 'Meal Calories',
+            value: '$totalCalories kcal',
+            icon: Icons.local_fire_department,
+          ),
+          const SizedBox(height: 20),
+          ElevatedButton.icon(
+            onPressed: loadProgress,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Refresh Progress'),
+          ),
+        ],
       ),
     );
   }
