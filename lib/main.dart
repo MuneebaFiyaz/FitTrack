@@ -13,7 +13,6 @@ Future<void> main() async {
     options: DefaultFirebaseOptions.currentPlatform,
   );
 
-  // Sign in quietly so the app does not need a login screen.
   try {
     if (FirebaseAuth.instance.currentUser == null) {
       await FirebaseAuth.instance.signInAnonymously();
@@ -21,11 +20,27 @@ Future<void> main() async {
   } catch (e) {
     debugPrint('Firebase sign-in unavailable: $e');
   }
-  // Upload any pending local changes to Firebase.
+
   await SyncService.instance.syncPendingChanges();
 
   runApp(const FitTrackerApp());
 }
+
+// In-app notification
+
+void showCrudNotification(BuildContext context, String message) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+}
+
+// Main application
 
 class FitTrackerApp extends StatefulWidget {
   const FitTrackerApp({super.key});
@@ -67,6 +82,8 @@ class _FitTrackerAppState extends State<FitTrackerApp> {
     );
   }
 }
+
+// Main navigation
 
 class MainScreen extends StatefulWidget {
   final ThemeMode themeMode;
@@ -309,9 +326,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         isLoading = false;
       });
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Unable to load dashboard.')),
-      );
+      showCrudNotification(context, 'Unable to load dashboard.');
     }
   }
 
@@ -448,7 +463,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ? const Padding(
                 padding: EdgeInsets.all(20),
                 child: Center(
-                  child: Text('No activities recorded for this date.'),
+                  child: Text(
+                    'No activities recorded for this date.',
+                  ),
                 ),
               )
                   : Column(
@@ -476,8 +493,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 }
-
-// Dashboard cards
 
 class DashboardCard extends StatelessWidget {
   final String title;
@@ -645,106 +660,76 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
     } catch (e) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Unable to load activities.')),
-      );
+      showCrudNotification(context, 'Unable to load activities.');
     }
   }
 
   Future<void> showActivityDialog({int? index}) async {
-    final nameController = TextEditingController(
-      text: index == null ? '' : activities[index]['name'].toString(),
-    );
-
-    final durationController = TextEditingController(
-      text: index == null ? '' : activities[index]['duration'].toString(),
-    );
+    final activity = index == null ? null : activities[index];
 
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: Text(index == null ? 'Add Activity' : 'Edit Activity'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameController,
-                decoration: const InputDecoration(
-                  labelText: 'Activity name',
-                  prefixIcon: Icon(Icons.directions_walk),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: durationController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Duration (minutes)',
-                  prefixIcon: Icon(Icons.timer),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                final name = nameController.text.trim();
-                final duration = int.tryParse(durationController.text);
-
-                if (name.isEmpty || duration == null || duration <= 0) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Enter a name and valid duration.'),
-                    ),
-                  );
-                  return;
-                }
-
-                Navigator.pop(dialogContext, {
-                  'name': name,
-                  'duration': duration,
-                });
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        );
-      },
+      builder: (context) => ActivityEntryDialog(
+        activityName: activity?['name']?.toString() ?? '',
+        duration: activity?['duration']?.toString() ?? '',
+        isEditing: index != null,
+      ),
     );
 
-    if (result != null) {
-      try {
-        if (index == null) {
-          await DatabaseHelper.instance.insertActivity(result);
-        } else {
-          final id = activities[index]['id'] as int;
-          await DatabaseHelper.instance.updateActivity(id, result);
-        }
+    if (result == null || !mounted) return;
 
-        await loadActivities();
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Unable to save activity.')),
-          );
-        }
+    try {
+      if (index == null) {
+        await DatabaseHelper.instance.insertActivity(result);
+      } else {
+        await DatabaseHelper.instance.updateActivity(
+          activity!['id'] as int,
+          result,
+        );
       }
-    }
 
-    nameController.dispose();
-    durationController.dispose();
+      await SyncService.instance.syncPendingChanges();
+
+      if (!mounted) return;
+
+      await loadActivities();
+
+      if (!mounted) return;
+
+      showCrudNotification(
+        context,
+        index == null
+            ? 'Activity added successfully.'
+            : 'Activity updated successfully.',
+      );
+    } catch (e) {
+      debugPrint('Activity save error: $e');
+
+      if (!mounted) return;
+
+      showCrudNotification(context, 'Unable to save activity.');
+    }
   }
 
   Future<void> deleteActivity(int index) async {
-    final id = activities[index]['id'] as int;
+    try {
+      final id = activities[index]['id'] as int;
 
-    await DatabaseHelper.instance.deleteActivity(id);
-    await loadActivities();
+      await DatabaseHelper.instance.deleteActivity(id);
+      await SyncService.instance.syncPendingChanges();
+
+      if (!mounted) return;
+
+      await loadActivities();
+
+      if (!mounted) return;
+
+      showCrudNotification(context, 'Activity deleted successfully.');
+    } catch (e) {
+      if (!mounted) return;
+
+      showCrudNotification(context, 'Unable to delete activity.');
+    }
   }
 
   @override
@@ -864,6 +849,107 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
   }
 }
 
+// Activity dialog
+
+class ActivityEntryDialog extends StatefulWidget {
+  final String activityName;
+  final String duration;
+  final bool isEditing;
+
+  const ActivityEntryDialog({
+    super.key,
+    required this.activityName,
+    required this.duration,
+    required this.isEditing,
+  });
+
+  @override
+  State<ActivityEntryDialog> createState() =>
+      _ActivityEntryDialogState();
+}
+
+class _ActivityEntryDialogState extends State<ActivityEntryDialog> {
+  late final TextEditingController nameController;
+  late final TextEditingController durationController;
+
+  @override
+  void initState() {
+    super.initState();
+    nameController = TextEditingController(text: widget.activityName);
+    durationController = TextEditingController(text: widget.duration);
+  }
+
+  @override
+  void dispose() {
+    nameController.dispose();
+    durationController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.isEditing ? 'Edit Activity' : 'Add Activity'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameController,
+              autofocus: true,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Activity name',
+                prefixIcon: Icon(Icons.directions_walk),
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: durationController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Duration (minutes)',
+                prefixIcon: Icon(Icons.timer),
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            final name = nameController.text.trim();
+            final duration = int.tryParse(
+              durationController.text.trim(),
+            );
+
+            if (name.isEmpty || duration == null || duration <= 0) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Enter a name and valid duration.'),
+                ),
+              );
+              return;
+            }
+
+            Navigator.pop(context, {
+              'name': name,
+              'duration': duration,
+            });
+          },
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
 // Water tracker
 
 class WaterScreen extends StatefulWidget {
@@ -899,9 +985,7 @@ class _WaterScreenState extends State<WaterScreen> {
     } catch (e) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Unable to load water entries.')),
-      );
+      showCrudNotification(context, 'Unable to load water entries.');
     }
   }
 
@@ -919,32 +1003,48 @@ class _WaterScreenState extends State<WaterScreen> {
     final amount = int.tryParse(waterController.text.trim());
 
     if (amount == null || amount <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please enter a valid water amount.'),
-        ),
-      );
+      showCrudNotification(context, 'Please enter a valid water amount.');
       return;
     }
 
     try {
       await DatabaseHelper.instance.insertWater(amount);
+      await SyncService.instance.syncPendingChanges();
+
+      if (!mounted) return;
+
       waterController.clear();
       await loadWaterEntries();
+
+      if (!mounted) return;
+
+      showCrudNotification(context, 'Water entry added successfully.');
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Unable to save water entry.')),
-        );
-      }
+      if (!mounted) return;
+
+      showCrudNotification(context, 'Unable to save water entry.');
     }
   }
 
   Future<void> deleteWater(int index) async {
-    final id = waterEntries[index]['id'] as int;
+    try {
+      final id = waterEntries[index]['id'] as int;
 
-    await DatabaseHelper.instance.deleteWater(id);
-    await loadWaterEntries();
+      await DatabaseHelper.instance.deleteWater(id);
+      await SyncService.instance.syncPendingChanges();
+
+      if (!mounted) return;
+
+      await loadWaterEntries();
+
+      if (!mounted) return;
+
+      showCrudNotification(context, 'Water entry deleted successfully.');
+    } catch (e) {
+      if (!mounted) return;
+
+      showCrudNotification(context, 'Unable to delete water entry.');
+    }
   }
 
   @override
@@ -1128,9 +1228,7 @@ class _MealsScreenState extends State<MealsScreen> {
     } catch (e) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Unable to load meals.')),
-      );
+      showCrudNotification(context, 'Unable to load meals.');
     }
   }
 
@@ -1145,99 +1243,71 @@ class _MealsScreenState extends State<MealsScreen> {
   }
 
   Future<void> showMealDialog({int? index}) async {
-    final nameController = TextEditingController(
-      text: index == null ? '' : meals[index]['name'].toString(),
-    );
-
-    final caloriesController = TextEditingController(
-      text: index == null ? '' : meals[index]['calories'].toString(),
-    );
+    final meal = index == null ? null : meals[index];
 
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: Text(index == null ? 'Add Meal' : 'Edit Meal'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameController,
-                decoration: const InputDecoration(
-                  labelText: 'Meal name',
-                  prefixIcon: Icon(Icons.restaurant),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: caloriesController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Calories (kcal)',
-                  prefixIcon: Icon(Icons.local_fire_department),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                final name = nameController.text.trim();
-                final calories = int.tryParse(caloriesController.text);
-
-                if (name.isEmpty || calories == null || calories <= 0) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Enter a meal name and valid calories.'),
-                    ),
-                  );
-                  return;
-                }
-
-                Navigator.pop(dialogContext, {
-                  'name': name,
-                  'calories': calories,
-                });
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        );
-      },
+      builder: (context) => MealEntryDialog(
+        mealName: meal?['name']?.toString() ?? '',
+        calories: meal?['calories']?.toString() ?? '',
+        isEditing: index != null,
+      ),
     );
 
-    if (result != null) {
-      try {
-        if (index == null) {
-          await DatabaseHelper.instance.insertMeal(result);
-        } else {
-          final id = meals[index]['id'] as int;
-          await DatabaseHelper.instance.updateMeal(id, result);
-        }
+    if (result == null || !mounted) return;
 
-        await loadMeals();
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Unable to save meal.')),
-          );
-        }
+    try {
+      if (index == null) {
+        await DatabaseHelper.instance.insertMeal(result);
+      } else {
+        await DatabaseHelper.instance.updateMeal(
+          meal!['id'] as int,
+          result,
+        );
       }
-    }
 
-    nameController.dispose();
-    caloriesController.dispose();
+      await SyncService.instance.syncPendingChanges();
+
+      if (!mounted) return;
+
+      await loadMeals();
+
+      if (!mounted) return;
+
+      showCrudNotification(
+        context,
+        index == null
+            ? 'Meal added successfully.'
+            : 'Meal updated successfully.',
+      );
+    } catch (e) {
+      debugPrint('Meal save error: $e');
+
+      if (!mounted) return;
+
+      showCrudNotification(context, 'Unable to save meal.');
+    }
   }
 
   Future<void> deleteMeal(int index) async {
-    final id = meals[index]['id'] as int;
+    try {
+      final id = meals[index]['id'] as int;
 
-    await DatabaseHelper.instance.deleteMeal(id);
-    await loadMeals();
+      await DatabaseHelper.instance.deleteMeal(id);
+      await SyncService.instance.syncPendingChanges();
+
+      if (!mounted) return;
+
+      await loadMeals();
+
+      if (!mounted) return;
+
+      showCrudNotification(context, 'Meal deleted successfully.');
+    } catch (e) {
+      if (!mounted) return;
+
+      showCrudNotification(context, 'Unable to delete meal.');
+    }
   }
 
   @override
@@ -1395,6 +1465,106 @@ class _MealsScreenState extends State<MealsScreen> {
   }
 }
 
+// Meal dialog
+
+class MealEntryDialog extends StatefulWidget {
+  final String mealName;
+  final String calories;
+  final bool isEditing;
+
+  const MealEntryDialog({
+    super.key,
+    required this.mealName,
+    required this.calories,
+    required this.isEditing,
+  });
+
+  @override
+  State<MealEntryDialog> createState() => _MealEntryDialogState();
+}
+
+class _MealEntryDialogState extends State<MealEntryDialog> {
+  late final TextEditingController nameController;
+  late final TextEditingController caloriesController;
+
+  @override
+  void initState() {
+    super.initState();
+    nameController = TextEditingController(text: widget.mealName);
+    caloriesController = TextEditingController(text: widget.calories);
+  }
+
+  @override
+  void dispose() {
+    nameController.dispose();
+    caloriesController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.isEditing ? 'Edit Meal' : 'Add Meal'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameController,
+              autofocus: true,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Meal name',
+                prefixIcon: Icon(Icons.restaurant),
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: caloriesController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Calories',
+                prefixIcon: Icon(Icons.local_fire_department),
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            final name = nameController.text.trim();
+            final calories = int.tryParse(
+              caloriesController.text.trim(),
+            );
+
+            if (name.isEmpty || calories == null || calories <= 0) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Enter a meal name and valid calories.'),
+                ),
+              );
+              return;
+            }
+
+            Navigator.pop(context, {
+              'name': name,
+              'calories': calories,
+            });
+          },
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
 // Progress screen
 
 class ProgressScreen extends StatefulWidget {
@@ -1467,9 +1637,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
         isLoading = false;
       });
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Unable to load progress.')),
-      );
+      showCrudNotification(context, 'Unable to load progress.');
     }
   }
 
