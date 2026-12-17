@@ -1,28 +1,176 @@
 
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'firebase_options.dart';
 import 'database_helper.dart';
+import 'sync_service.dart';
 
-void main() {
-  runApp(const FitTrackApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+
+  // Sign in quietly so the app does not need a login screen.
+  try {
+    if (FirebaseAuth.instance.currentUser == null) {
+      await FirebaseAuth.instance.signInAnonymously();
+    }
+  } catch (e) {
+    debugPrint('Firebase sign-in unavailable: $e');
+  }
+  // Upload any pending local changes to Firebase.
+  await SyncService.instance.syncPendingChanges();
+
+  runApp(const FitTrackerApp());
 }
 
-String formatDate(DateTime date) {
-  return '${date.day}/${date.month}/${date.year}';
+class FitTrackerApp extends StatefulWidget {
+  const FitTrackerApp({super.key});
+
+  @override
+  State<FitTrackerApp> createState() => _FitTrackerAppState();
 }
 
-String formatDateTime(String value) {
-  final date = DateTime.tryParse(value);
+class _FitTrackerAppState extends State<FitTrackerApp> {
+  ThemeMode themeMode = ThemeMode.system;
 
-  if (date == null) return '';
+  void changeTheme(ThemeMode value) {
+    setState(() {
+      themeMode = value;
+    });
+  }
 
-  final hour = date.hour > 12 ? date.hour - 12 : date.hour;
-  final minute = date.minute.toString().padLeft(2, '0');
-  final period = date.hour >= 12 ? 'PM' : 'AM';
-
-  return '${formatDate(date)} at $hour:$minute $period';
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'FitTracker',
+      themeMode: themeMode,
+      theme: ThemeData(
+        brightness: Brightness.light,
+        colorSchemeSeed: Colors.green,
+        scaffoldBackgroundColor: const Color(0xFFF5F7F2),
+        useMaterial3: true,
+      ),
+      darkTheme: ThemeData(
+        brightness: Brightness.dark,
+        colorSchemeSeed: Colors.green,
+        useMaterial3: true,
+      ),
+      home: MainScreen(
+        themeMode: themeMode,
+        onThemeChanged: changeTheme,
+      ),
+    );
+  }
 }
 
-// Date selector used on the main screens
+class MainScreen extends StatefulWidget {
+  final ThemeMode themeMode;
+  final Function(ThemeMode) onThemeChanged;
+
+  const MainScreen({
+    super.key,
+    required this.themeMode,
+    required this.onThemeChanged,
+  });
+
+  @override
+  State<MainScreen> createState() => _MainScreenState();
+}
+
+class _MainScreenState extends State<MainScreen> {
+  int selectedIndex = 0;
+
+  final List<Widget> screens = [
+    const DashboardScreen(),
+    const ActivitiesScreen(),
+    const WaterScreen(),
+    const MealsScreen(),
+    const ProgressScreen(),
+  ];
+
+  final List<String> titles = [
+    'FitTracker',
+    'Activities',
+    'Water Tracker',
+    'Meal Tracker',
+    'Progress',
+  ];
+
+  void openSettings() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => SettingsScreen(
+          themeMode: widget.themeMode,
+          onThemeChanged: widget.onThemeChanged,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          titles[selectedIndex],
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+        actions: [
+          IconButton(
+            onPressed: openSettings,
+            icon: const Icon(Icons.settings_outlined),
+          ),
+        ],
+      ),
+      body: IndexedStack(
+        index: selectedIndex,
+        children: screens,
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: selectedIndex,
+        onDestinationSelected: (index) {
+          setState(() {
+            selectedIndex = index;
+          });
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home),
+            label: 'Home',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.directions_walk_outlined),
+            selectedIcon: Icon(Icons.directions_walk),
+            label: 'Activities',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.water_drop_outlined),
+            selectedIcon: Icon(Icons.water_drop),
+            label: 'Water',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.restaurant_outlined),
+            selectedIcon: Icon(Icons.restaurant),
+            label: 'Meals',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.show_chart),
+            label: 'Progress',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// Date selection
 
 class DateSelector extends StatelessWidget {
   final DateTime selectedDate;
@@ -52,191 +200,41 @@ class DateSelector extends StatelessWidget {
     return Card(
       child: ListTile(
         leading: const Icon(Icons.calendar_month, color: Colors.green),
-        title: const Text('Selected Date'),
+        title: const Text('Selected date'),
         subtitle: Text(formatDate(selectedDate)),
-        trailing: const Icon(Icons.arrow_drop_down),
+        trailing: const Icon(Icons.edit_calendar),
         onTap: () => selectDate(context),
       ),
     );
   }
 }
 
-class FitTrackApp extends StatefulWidget {
-  const FitTrackApp({super.key});
-
-  @override
-  State<FitTrackApp> createState() => _FitTrackAppState();
+String formatDate(DateTime date) {
+  return '${date.day}/${date.month}/${date.year}';
 }
 
-class _FitTrackAppState extends State<FitTrackApp> {
-  ThemeMode themeMode = ThemeMode.system;
-
-  void changeTheme(ThemeMode newTheme) {
-    setState(() {
-      themeMode = newTheme;
-    });
+String formatDateTime(dynamic value) {
+  if (value == null || value.toString().isEmpty) {
+    return 'Date unavailable';
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'FitTrack',
-      themeMode: themeMode,
-      theme: ThemeData(
-        brightness: Brightness.light,
-        colorSchemeSeed: Colors.green,
-        useMaterial3: true,
-      ),
-      darkTheme: ThemeData(
-        brightness: Brightness.dark,
-        colorSchemeSeed: Colors.green,
-        useMaterial3: true,
-      ),
-      home: MainScreen(
-        themeMode: themeMode,
-        onThemeChanged: changeTheme,
-      ),
-    );
+  final date = DateTime.tryParse(value.toString());
+
+  if (date == null) {
+    return 'Date unavailable';
   }
+
+  return '${formatDate(date)} '
+      '${date.hour.toString().padLeft(2, '0')}:'
+      '${date.minute.toString().padLeft(2, '0')}';
 }
 
-// Main screen and navigation
+bool isToday(DateTime date) {
+  final now = DateTime.now();
 
-class MainScreen extends StatefulWidget {
-  final ThemeMode themeMode;
-  final Function(ThemeMode) onThemeChanged;
-
-  const MainScreen({
-    super.key,
-    required this.themeMode,
-    required this.onThemeChanged,
-  });
-
-  @override
-  State<MainScreen> createState() => _MainScreenState();
-}
-
-class _MainScreenState extends State<MainScreen> {
-  int selectedIndex = 0;
-
-  final List<Widget> screens = [
-    const DashboardScreen(),
-    const ActivitiesScreen(),
-    const WaterScreen(),
-    const MealsScreen(),
-    const ProgressScreen(),
-  ];
-
-  final List<String> titles = [
-    'FitTrack',
-    'Activities',
-    'Water Tracker',
-    'Meal Tracker',
-    'Progress',
-  ];
-
-  void openSettings() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => SettingsScreen(
-          themeMode: widget.themeMode,
-          onThemeChanged: widget.onThemeChanged,
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(titles[selectedIndex]),
-        actions: [
-          IconButton(
-            onPressed: openSettings,
-            icon: const Icon(Icons.settings),
-          ),
-        ],
-      ),
-      body: IndexedStack(
-        index: selectedIndex,
-        children: screens,
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: selectedIndex,
-        onDestinationSelected: (index) {
-          setState(() {
-            selectedIndex = index;
-          });
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.directions_walk),
-            label: 'Activities',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.water_drop),
-            label: 'Water',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.restaurant),
-            label: 'Meals',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.show_chart),
-            label: 'Progress',
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// Summary card
-
-class SummaryCard extends StatelessWidget {
-  final String title;
-  final String value;
-  final IconData icon;
-
-  const SummaryCard({
-    super.key,
-    required this.title,
-    required this.value,
-    required this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Row(
-          children: [
-            Icon(icon, size: 35, color: Colors.green),
-            const SizedBox(width: 15),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title),
-                const SizedBox(height: 5),
-                Text(
-                  value,
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  return date.year == now.year &&
+      date.month == now.month &&
+      date.day == now.day;
 }
 
 // Dashboard
@@ -252,6 +250,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   DateTime selectedDate = DateTime.now();
 
   List<Map<String, dynamic>> activities = [];
+
   int totalWater = 0;
   int totalCalories = 0;
   int totalMinutes = 0;
@@ -264,6 +263,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> loadDashboard() async {
+    setState(() {
+      isLoading = true;
+    });
+
     try {
       final activityData = await DatabaseHelper.instance
           .getActivitiesForDate(selectedDate);
@@ -274,26 +277,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final mealData = await DatabaseHelper.instance
           .getMealsForDate(selectedDate);
 
+      int water = 0;
+      int calories = 0;
+      int minutes = 0;
+
+      for (var entry in waterData) {
+        water += entry['amount'] as int;
+      }
+
+      for (var meal in mealData) {
+        calories += meal['calories'] as int;
+      }
+
+      for (var activity in activityData) {
+        minutes += activity['duration'] as int;
+      }
+
       if (!mounted) return;
 
       setState(() {
         activities = activityData;
-
-        totalWater = waterData.fold(
-          0,
-              (total, entry) => total + (entry['amount'] as int),
-        );
-
-        totalCalories = mealData.fold(
-          0,
-              (total, meal) => total + (meal['calories'] as int),
-        );
-
-        totalMinutes = activityData.fold(
-          0,
-              (total, activity) => total + (activity['duration'] as int),
-        );
-
+        totalWater = water;
+        totalCalories = calories;
+        totalMinutes = minutes;
         isLoading = false;
       });
     } catch (e) {
@@ -309,15 +315,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  void changeDate(DateTime date) {
-    setState(() {
-      selectedDate = date;
-      isLoading = true;
-    });
-
-    loadDashboard();
-  }
-
   @override
   Widget build(BuildContext context) {
     if (isLoading) {
@@ -327,11 +324,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final waterProgress = (totalWater / 2500).clamp(0.0, 1.0);
     final calorieProgress = (totalCalories / 500).clamp(0.0, 1.0);
 
-    final maxMinutes = activities.isEmpty
-        ? 1
-        : activities
-        .map((activity) => activity['duration'] as int)
-        .reduce((a, b) => a > b ? a : b);
+    int maxMinutes = 1;
+
+    for (var activity in activities) {
+      final duration = activity['duration'] as int;
+
+      if (duration > maxMinutes) {
+        maxMinutes = duration;
+      }
+    }
 
     return RefreshIndicator(
       onRefresh: loadDashboard,
@@ -345,20 +346,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ),
           const SizedBox(height: 6),
-          Text(
-            'Here is your fitness summary.',
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.secondary,
-            ),
-          ),
-          const SizedBox(height: 15),
-
+          const Text('Here is your fitness summary.'),
+          const SizedBox(height: 16),
           DateSelector(
             selectedDate: selectedDate,
-            onDateChanged: changeDate,
+            onDateChanged: (date) {
+              setState(() {
+                selectedDate = date;
+              });
+              loadDashboard();
+            },
           ),
-
-          const SizedBox(height: 15),
+          const SizedBox(height: 20),
           Text(
             'Your overview',
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
@@ -377,7 +376,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               DashboardCard(
                 title: 'Activities',
                 value: '${activities.length}',
-                subtitle: 'Completed',
+                subtitle: 'Recorded',
                 icon: Icons.directions_walk,
                 color: Colors.green,
               ),
@@ -416,35 +415,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Water intake'),
-                      Text('$totalWater / 2500 ml'),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  LinearProgressIndicator(
-                    value: waterProgress,
-                    minHeight: 9,
-                    borderRadius: BorderRadius.circular(10),
+                  GoalRow(
+                    title: 'Water intake',
+                    value: '$totalWater / 2500 ml',
+                    progress: waterProgress,
                     color: Colors.blue,
                   ),
-                  const SizedBox(height: 20),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Meal calories'),
-                      Text('$totalCalories / 500 kcal'),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  LinearProgressIndicator(
-                    value: calorieProgress,
-                    minHeight: 9,
-                    borderRadius: BorderRadius.circular(10),
+                  const SizedBox(height: 22),
+                  GoalRow(
+                    title: 'Meal calories',
+                    value: '$totalCalories / 500 kcal',
+                    progress: calorieProgress,
                     color: Colors.deepOrange,
                   ),
                 ],
@@ -458,8 +440,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
               fontWeight: FontWeight.bold,
             ),
           ),
-          const SizedBox(height: 6),
-          const Text('Time spent on your recorded activities.'),
           const SizedBox(height: 12),
           Card(
             child: Padding(
@@ -468,18 +448,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ? const Padding(
                 padding: EdgeInsets.all(20),
                 child: Center(
-                  child: Text('Add an activity to see your chart.'),
+                  child: Text('No activities recorded for this date.'),
                 ),
               )
                   : Column(
                 children: activities.take(5).map((activity) {
-                  final duration = activity['duration'] as int;
-
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 16),
                     child: ActivityBar(
                       name: activity['name'].toString(),
-                      minutes: duration,
+                      minutes: activity['duration'] as int,
                       maxMinutes: maxMinutes,
                     ),
                   );
@@ -498,6 +476,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 }
+
+// Dashboard cards
 
 class DashboardCard extends StatelessWidget {
   final String title;
@@ -551,6 +531,47 @@ class DashboardCard extends StatelessWidget {
   }
 }
 
+class GoalRow extends StatelessWidget {
+  final String title;
+  final String value;
+  final double progress;
+  final Color color;
+
+  const GoalRow({
+    super.key,
+    required this.title,
+    required this.value,
+    required this.progress,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            Text(value),
+          ],
+        ),
+        const SizedBox(height: 10),
+        LinearProgressIndicator(
+          value: progress,
+          minHeight: 9,
+          borderRadius: BorderRadius.circular(10),
+          color: color,
+        ),
+      ],
+    );
+  }
+}
+
 class ActivityBar extends StatelessWidget {
   final String name;
   final int minutes;
@@ -572,7 +593,10 @@ class ActivityBar extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Expanded(
-              child: Text(name, overflow: TextOverflow.ellipsis),
+              child: Text(
+                name,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
             Text('$minutes min'),
           ],
@@ -609,50 +633,31 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
   }
 
   Future<void> loadActivities() async {
-    final data = await DatabaseHelper.instance
-        .getActivitiesForDate(selectedDate);
+    try {
+      final data = await DatabaseHelper.instance
+          .getActivitiesForDate(selectedDate);
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    setState(() {
-      activities = data;
-    });
-  }
+      setState(() {
+        activities = data;
+      });
+    } catch (e) {
+      if (!mounted) return;
 
-  void changeDate(DateTime date) {
-    setState(() {
-      selectedDate = date;
-    });
-
-    loadActivities();
-  }
-
-  bool get isToday {
-    final today = DateTime.now();
-
-    return selectedDate.year == today.year &&
-        selectedDate.month == today.month &&
-        selectedDate.day == today.day;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to load activities.')),
+      );
+    }
   }
 
   Future<void> showActivityDialog({int? index}) async {
-    if (!isToday && index == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('You can only add activities for today.'),
-        ),
-      );
-      return;
-    }
-
     final nameController = TextEditingController(
-      text: index == null ? '' : activities[index]['name'],
+      text: index == null ? '' : activities[index]['name'].toString(),
     );
 
     final durationController = TextEditingController(
-      text: index == null
-          ? ''
-          : activities[index]['duration'].toString(),
+      text: index == null ? '' : activities[index]['duration'].toString(),
     );
 
     final result = await showDialog<Map<String, dynamic>>(
@@ -667,13 +672,16 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
                 controller: nameController,
                 decoration: const InputDecoration(
                   labelText: 'Activity name',
+                  prefixIcon: Icon(Icons.directions_walk),
                 ),
               ),
+              const SizedBox(height: 12),
               TextField(
                 controller: durationController,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                   labelText: 'Duration (minutes)',
+                  prefixIcon: Icon(Icons.timer),
                 ),
               ),
             ],
@@ -691,7 +699,7 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
                 if (name.isEmpty || duration == null || duration <= 0) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
-                      content: Text('Enter a name and a valid duration.'),
+                      content: Text('Enter a name and valid duration.'),
                     ),
                   );
                   return;
@@ -710,14 +718,22 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
     );
 
     if (result != null) {
-      if (index == null) {
-        await DatabaseHelper.instance.insertActivity(result);
-      } else {
-        final id = activities[index]['id'] as int;
-        await DatabaseHelper.instance.updateActivity(id, result);
-      }
+      try {
+        if (index == null) {
+          await DatabaseHelper.instance.insertActivity(result);
+        } else {
+          final id = activities[index]['id'] as int;
+          await DatabaseHelper.instance.updateActivity(id, result);
+        }
 
-      await loadActivities();
+        await loadActivities();
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Unable to save activity.')),
+          );
+        }
+      }
     }
 
     nameController.dispose();
@@ -734,59 +750,116 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: DateSelector(
-              selectedDate: selectedDate,
-              onDateChanged: changeDate,
+      body: RefreshIndicator(
+        onRefresh: loadActivities,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text(
+              'Stay active!',
+              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
             ),
-          ),
-          Expanded(
-            child: activities.isEmpty
-                ? const Center(child: Text('No activities for this date.'))
-                : ListView.builder(
-              itemCount: activities.length,
-              itemBuilder: (context, index) {
-                final activity = activities[index];
+            const SizedBox(height: 6),
+            const Text('Keep track of the activities you complete.'),
+            const SizedBox(height: 16),
+            DateSelector(
+              selectedDate: selectedDate,
+              onDateChanged: (date) {
+                setState(() {
+                  selectedDate = date;
+                });
+                loadActivities();
+              },
+            ),
+            const SizedBox(height: 20),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.directions_walk,
+                      color: Colors.green,
+                      size: 36,
+                    ),
+                    const SizedBox(width: 16),
+                    Text(
+                      '${activities.length} activities recorded',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
+            Text(
+              'Your activities',
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (activities.isEmpty)
+              const EmptyMessage(
+                icon: Icons.directions_walk,
+                title: 'No activities yet',
+                message: 'Add an activity to record it.',
+              )
+            else
+              ...activities.asMap().entries.map((entry) {
+                final index = entry.key;
+                final activity = entry.value;
 
                 return Card(
-                  margin: const EdgeInsets.all(8),
+                  margin: const EdgeInsets.only(bottom: 10),
                   child: ListTile(
-                    leading: const Icon(Icons.directions_walk),
-                    title: Text(activity['name']),
+                    leading: const CircleAvatar(
+                      child: Icon(Icons.directions_walk),
+                    ),
+                    title: Text(activity['name'].toString()),
                     subtitle: Text(
                       '${activity['duration']} minutes\n'
                           '${formatDateTime(activity['createdAt'])}',
                     ),
                     isThreeLine: true,
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.edit),
-                          onPressed: () {
-                            showActivityDialog(index: index);
-                          },
+                    trailing: PopupMenuButton<String>(
+                      onSelected: (value) {
+                        if (value == 'edit') {
+                          showActivityDialog(index: index);
+                        } else if (value == 'delete') {
+                          deleteActivity(index);
+                        }
+                      },
+                      itemBuilder: (context) => const [
+                        PopupMenuItem(
+                          value: 'edit',
+                          child: Text('Edit'),
                         ),
-                        IconButton(
-                          icon: const Icon(Icons.delete),
-                          onPressed: () => deleteActivity(index),
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: Text('Delete'),
                         ),
                       ],
                     ),
                   ),
                 );
-              },
-            ),
-          ),
-        ],
+              }),
+            const SizedBox(height: 80),
+          ],
+        ),
       ),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: isToday(selectedDate)
+          ? FloatingActionButton.extended(
         onPressed: () => showActivityDialog(),
-        child: const Icon(Icons.add),
-      ),
+        icon: const Icon(Icons.add),
+        label: const Text('Add activity'),
+      )
+          : null,
     );
   }
 }
@@ -804,6 +877,7 @@ class _WaterScreenState extends State<WaterScreen> {
   DateTime selectedDate = DateTime.now();
 
   List<Map<String, dynamic>> waterEntries = [];
+
   final TextEditingController waterController = TextEditingController();
 
   @override
@@ -813,42 +887,57 @@ class _WaterScreenState extends State<WaterScreen> {
   }
 
   Future<void> loadWaterEntries() async {
-    final data = await DatabaseHelper.instance
-        .getWaterForDate(selectedDate);
+    try {
+      final data = await DatabaseHelper.instance
+          .getWaterForDate(selectedDate);
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    setState(() {
-      waterEntries = data;
-    });
-  }
+      setState(() {
+        waterEntries = data;
+      });
+    } catch (e) {
+      if (!mounted) return;
 
-  void changeDate(DateTime date) {
-    setState(() {
-      selectedDate = date;
-    });
-
-    loadWaterEntries();
-  }
-
-  bool get isToday {
-    final today = DateTime.now();
-
-    return selectedDate.year == today.year &&
-        selectedDate.month == today.month &&
-        selectedDate.day == today.day;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to load water entries.')),
+      );
+    }
   }
 
   int get totalWater {
-    return waterEntries.fold(
-      0,
-          (total, entry) => total + (entry['amount'] as int),
-    );
+    int total = 0;
+
+    for (var entry in waterEntries) {
+      total += entry['amount'] as int;
+    }
+
+    return total;
   }
 
-  Future<void> addWater(int amount) async {
-    await DatabaseHelper.instance.insertWater(amount);
-    await loadWaterEntries();
+  Future<void> saveWater() async {
+    final amount = int.tryParse(waterController.text.trim());
+
+    if (amount == null || amount <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter a valid water amount.'),
+        ),
+      );
+      return;
+    }
+
+    try {
+      await DatabaseHelper.instance.insertWater(amount);
+      waterController.clear();
+      await loadWaterEntries();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Unable to save water entry.')),
+        );
+      }
+    }
   }
 
   Future<void> deleteWater(int index) async {
@@ -856,31 +945,6 @@ class _WaterScreenState extends State<WaterScreen> {
 
     await DatabaseHelper.instance.deleteWater(id);
     await loadWaterEntries();
-  }
-
-  Future<void> saveWater() async {
-    if (!isToday) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('You can only add water for today.'),
-        ),
-      );
-      return;
-    }
-
-    final amount = int.tryParse(waterController.text.trim());
-
-    if (amount == null || amount <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Enter a valid water amount.'),
-        ),
-      );
-      return;
-    }
-
-    await addWater(amount);
-    waterController.clear();
   }
 
   @override
@@ -893,31 +957,86 @@ class _WaterScreenState extends State<WaterScreen> {
   Widget build(BuildContext context) {
     final progress = (totalWater / 2500).clamp(0.0, 1.0);
 
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return RefreshIndicator(
+      onRefresh: loadWaterEntries,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
         children: [
+          Text(
+            'Stay hydrated!',
+            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Text('Record the water you drink during the day.'),
+          const SizedBox(height: 16),
           DateSelector(
             selectedDate: selectedDate,
-            onDateChanged: changeDate,
+            onDateChanged: (date) {
+              setState(() {
+                selectedDate = date;
+              });
+              loadWaterEntries();
+            },
           ),
-          const SizedBox(height: 10),
-          Text(
-            '$totalWater / 2500 ml',
-            style: Theme.of(context).textTheme.headlineMedium,
-          ),
-          const SizedBox(height: 15),
-          LinearProgressIndicator(value: progress),
           const SizedBox(height: 20),
-          const Text(
-            'Add water',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          Container(
+            padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(
+              color: Colors.blue.shade50,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Column(
+              children: [
+                const Icon(
+                  Icons.water_drop,
+                  color: Colors.blue,
+                  size: 48,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  '$totalWater ml',
+                  style: const TextStyle(
+                    fontSize: 32,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.blue,
+                  ),
+                ),
+                const Text(
+                  'of 2500 ml daily goal',
+                  style: TextStyle(color: Colors.black54),
+                ),
+                const SizedBox(height: 20),
+                LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 12,
+                  color: Colors.blue,
+                  backgroundColor: Colors.white,
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '${(progress * 100).round()}% of your goal',
+                  style: const TextStyle(
+                    color: Colors.black54,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 24),
+          Text(
+            'Add water manually',
+            style: Theme.of(context).textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 12),
           TextField(
             controller: waterController,
             keyboardType: TextInputType.number,
+            enabled: isToday(selectedDate),
             decoration: const InputDecoration(
               labelText: 'Enter water amount (ml)',
               prefixIcon: Icon(Icons.water_drop),
@@ -926,46 +1045,50 @@ class _WaterScreenState extends State<WaterScreen> {
           ),
           const SizedBox(height: 12),
           SizedBox(
-            width: double.infinity,
             height: 50,
             child: ElevatedButton.icon(
-              onPressed: saveWater,
+              onPressed: isToday(selectedDate) ? saveWater : null,
               icon: const Icon(Icons.add),
               label: const Text('Add Water'),
             ),
           ),
-          const SizedBox(height: 20),
-          const Text(
-            'Water History',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          Expanded(
-            child: waterEntries.isEmpty
-                ? const Center(child: Text('No water entries for this date.'))
-                : ListView.builder(
-              itemCount: waterEntries.length,
-              itemBuilder: (context, index) {
-                final entry = waterEntries[index];
-
-                return Card(
-                  child: ListTile(
-                    leading: const Icon(
-                      Icons.water_drop,
-                      color: Colors.blue,
-                    ),
-                    title: Text('${entry['amount']} ml'),
-                    subtitle: Text(
-                      formatDateTime(entry['createdAt']),
-                    ),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete),
-                      onPressed: () => deleteWater(index),
-                    ),
-                  ),
-                );
-              },
+          const SizedBox(height: 24),
+          Text(
+            'Water history',
+            style: Theme.of(context).textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.bold,
             ),
           ),
+          const SizedBox(height: 10),
+          if (waterEntries.isEmpty)
+            const EmptyMessage(
+              icon: Icons.water_drop_outlined,
+              title: 'No water entries yet',
+              message: 'Enter an amount above to record your water.',
+            )
+          else
+            ...waterEntries.asMap().entries.map((entry) {
+              final index = entry.key;
+              final water = entry.value;
+
+              return Card(
+                margin: const EdgeInsets.only(bottom: 10),
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    child: Icon(Icons.water_drop),
+                  ),
+                  title: Text('${water['amount']} ml'),
+                  subtitle: Text(formatDateTime(water['createdAt'])),
+                  trailing: IconButton(
+                    icon: const Icon(
+                      Icons.delete_outline,
+                      color: Colors.red,
+                    ),
+                    onPressed: () => deleteWater(index),
+                  ),
+                ),
+              );
+            }),
         ],
       ),
     );
@@ -983,6 +1106,7 @@ class MealsScreen extends StatefulWidget {
 
 class _MealsScreenState extends State<MealsScreen> {
   DateTime selectedDate = DateTime.now();
+
   List<Map<String, dynamic>> meals = [];
 
   @override
@@ -992,50 +1116,37 @@ class _MealsScreenState extends State<MealsScreen> {
   }
 
   Future<void> loadMeals() async {
-    final data = await DatabaseHelper.instance.getMealsForDate(selectedDate);
+    try {
+      final data = await DatabaseHelper.instance
+          .getMealsForDate(selectedDate);
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    setState(() {
-      meals = data;
-    });
-  }
+      setState(() {
+        meals = data;
+      });
+    } catch (e) {
+      if (!mounted) return;
 
-  void changeDate(DateTime date) {
-    setState(() {
-      selectedDate = date;
-    });
-
-    loadMeals();
-  }
-
-  bool get isToday {
-    final today = DateTime.now();
-
-    return selectedDate.year == today.year &&
-        selectedDate.month == today.month &&
-        selectedDate.day == today.day;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to load meals.')),
+      );
+    }
   }
 
   int get totalCalories {
-    return meals.fold(
-      0,
-          (total, meal) => total + (meal['calories'] as int),
-    );
+    int total = 0;
+
+    for (var meal in meals) {
+      total += meal['calories'] as int;
+    }
+
+    return total;
   }
 
   Future<void> showMealDialog({int? index}) async {
-    if (!isToday && index == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('You can only add meals for today.'),
-        ),
-      );
-      return;
-    }
-
     final nameController = TextEditingController(
-      text: index == null ? '' : meals[index]['name'],
+      text: index == null ? '' : meals[index]['name'].toString(),
     );
 
     final caloriesController = TextEditingController(
@@ -1052,12 +1163,19 @@ class _MealsScreenState extends State<MealsScreen> {
             children: [
               TextField(
                 controller: nameController,
-                decoration: const InputDecoration(labelText: 'Meal name'),
+                decoration: const InputDecoration(
+                  labelText: 'Meal name',
+                  prefixIcon: Icon(Icons.restaurant),
+                ),
               ),
+              const SizedBox(height: 12),
               TextField(
                 controller: caloriesController,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Calories (kcal)'),
+                decoration: const InputDecoration(
+                  labelText: 'Calories (kcal)',
+                  prefixIcon: Icon(Icons.local_fire_department),
+                ),
               ),
             ],
           ),
@@ -1093,14 +1211,22 @@ class _MealsScreenState extends State<MealsScreen> {
     );
 
     if (result != null) {
-      if (index == null) {
-        await DatabaseHelper.instance.insertMeal(result);
-      } else {
-        final id = meals[index]['id'] as int;
-        await DatabaseHelper.instance.updateMeal(id, result);
-      }
+      try {
+        if (index == null) {
+          await DatabaseHelper.instance.insertMeal(result);
+        } else {
+          final id = meals[index]['id'] as int;
+          await DatabaseHelper.instance.updateMeal(id, result);
+        }
 
-      await loadMeals();
+        await loadMeals();
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Unable to save meal.')),
+          );
+        }
+      }
     }
 
     nameController.dispose();
@@ -1119,71 +1245,152 @@ class _MealsScreenState extends State<MealsScreen> {
     final progress = (totalCalories / 500).clamp(0.0, 1.0);
 
     return Scaffold(
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      body: RefreshIndicator(
+        onRefresh: loadMeals,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
           children: [
+            Text(
+              'Meal tracker',
+              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text('Keep a record of the meals you add.'),
+            const SizedBox(height: 16),
             DateSelector(
               selectedDate: selectedDate,
-              onDateChanged: changeDate,
+              onDateChanged: (date) {
+                setState(() {
+                  selectedDate = date;
+                });
+                loadMeals();
+              },
             ),
-            const SizedBox(height: 10),
-            Text(
-              '$totalCalories / 500 kcal',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-            const SizedBox(height: 15),
-            LinearProgressIndicator(value: progress),
             const SizedBox(height: 20),
-            const Text(
-              'Meal History',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            Expanded(
-              child: meals.isEmpty
-                  ? const Center(child: Text('No meals for this date.'))
-                  : ListView.builder(
-                itemCount: meals.length,
-                itemBuilder: (context, index) {
-                  final meal = meals[index];
-
-                  return Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.restaurant),
-                      title: Text(meal['name']),
-                      subtitle: Text(
-                        '${meal['calories']} kcal\n'
-                            '${formatDateTime(meal['createdAt'])}',
-                      ),
-                      isThreeLine: true,
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.local_fire_department,
+                      color: Colors.deepOrange,
+                      size: 38,
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          IconButton(
-                            icon: const Icon(Icons.edit),
-                            onPressed: () {
-                              showMealDialog(index: index);
-                            },
+                          Text(
+                            '$totalCalories kcal',
+                            style: const TextStyle(
+                              fontSize: 26,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.deepOrange,
+                            ),
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.delete),
-                            onPressed: () => deleteMeal(index),
-                          ),
+                          const Text('Total recorded calories'),
                         ],
                       ),
                     ),
-                  );
-                },
+                  ],
+                ),
               ),
             ),
+            const SizedBox(height: 18),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Calorie goal',
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        Text('$totalCalories / 500 kcal'),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 10,
+                      color: Colors.deepOrange,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
+            Text(
+              'Your meals',
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (meals.isEmpty)
+              const EmptyMessage(
+                icon: Icons.restaurant,
+                title: 'No meals added yet',
+                message: 'Add a meal to record it.',
+              )
+            else
+              ...meals.asMap().entries.map((entry) {
+                final index = entry.key;
+                final meal = entry.value;
+
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: ListTile(
+                    leading: const CircleAvatar(
+                      child: Icon(Icons.restaurant),
+                    ),
+                    title: Text(meal['name'].toString()),
+                    subtitle: Text(
+                      '${meal['calories']} kcal\n'
+                          '${formatDateTime(meal['createdAt'])}',
+                    ),
+                    isThreeLine: true,
+                    trailing: PopupMenuButton<String>(
+                      onSelected: (value) {
+                        if (value == 'edit') {
+                          showMealDialog(index: index);
+                        } else if (value == 'delete') {
+                          deleteMeal(index);
+                        }
+                      },
+                      itemBuilder: (context) => const [
+                        PopupMenuItem(
+                          value: 'edit',
+                          child: Text('Edit'),
+                        ),
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: Text('Delete'),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            const SizedBox(height: 80),
           ],
         ),
       ),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: isToday(selectedDate)
+          ? FloatingActionButton.extended(
         onPressed: () => showMealDialog(),
-        child: const Icon(Icons.add),
-      ),
+        icon: const Icon(Icons.add),
+        label: const Text('Add meal'),
+      )
+          : null,
     );
   }
 }
@@ -1204,6 +1411,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
   int totalMinutes = 0;
   int totalWater = 0;
   int totalCalories = 0;
+
   bool isLoading = true;
 
   @override
@@ -1227,26 +1435,29 @@ class _ProgressScreenState extends State<ProgressScreen> {
       final meals = await DatabaseHelper.instance
           .getMealsForDate(selectedDate);
 
+      int minutes = 0;
+      int water = 0;
+      int calories = 0;
+
+      for (var activity in activities) {
+        minutes += activity['duration'] as int;
+      }
+
+      for (var entry in waterEntries) {
+        water += entry['amount'] as int;
+      }
+
+      for (var meal in meals) {
+        calories += meal['calories'] as int;
+      }
+
       if (!mounted) return;
 
       setState(() {
         totalActivities = activities.length;
-
-        totalMinutes = activities.fold(
-          0,
-              (total, activity) => total + (activity['duration'] as int),
-        );
-
-        totalWater = waterEntries.fold(
-          0,
-              (total, entry) => total + (entry['amount'] as int),
-        );
-
-        totalCalories = meals.fold(
-          0,
-              (total, meal) => total + (meal['calories'] as int),
-        );
-
+        totalMinutes = minutes;
+        totalWater = water;
+        totalCalories = calories;
         isLoading = false;
       });
     } catch (e) {
@@ -1262,14 +1473,6 @@ class _ProgressScreenState extends State<ProgressScreen> {
     }
   }
 
-  void changeDate(DateTime date) {
-    setState(() {
-      selectedDate = date;
-    });
-
-    loadProgress();
-  }
-
   @override
   Widget build(BuildContext context) {
     if (isLoading) {
@@ -1282,39 +1485,81 @@ class _ProgressScreenState extends State<ProgressScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           Text(
-            'Your Progress',
-            style: Theme.of(context).textTheme.headlineMedium,
+            'Your progress',
+            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 6),
+          const Text('A summary of your daily records.'),
+          const SizedBox(height: 16),
           DateSelector(
             selectedDate: selectedDate,
-            onDateChanged: changeDate,
+            onDateChanged: (date) {
+              setState(() {
+                selectedDate = date;
+              });
+              loadProgress();
+            },
           ),
-          const SizedBox(height: 8),
-          const Text('Your fitness summary for the selected date.'),
           const SizedBox(height: 20),
-          SummaryCard(
-            title: 'Activities Completed',
-            value: totalActivities.toString(),
-            icon: Icons.directions_walk,
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: Colors.green.shade50,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Column(
+              children: [
+                const Icon(
+                  Icons.emoji_events_outlined,
+                  size: 42,
+                  color: Colors.green,
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '$totalActivities activities',
+                  style: const TextStyle(
+                    fontSize: 23,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.green,
+                  ),
+                ),
+                const Text(
+                  'Keep recording your progress!',
+                  style: TextStyle(color: Colors.black54),
+                ),
+              ],
+            ),
           ),
-          SummaryCard(
-            title: 'Exercise Duration',
+          const SizedBox(height: 24),
+          Text(
+            'Your records',
+            style: Theme.of(context).textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ProgressCard(
+            title: 'Exercise duration',
             value: '$totalMinutes minutes',
             icon: Icons.timer,
+            color: Colors.orange,
           ),
-          SummaryCard(
-            title: 'Water Consumed',
+          ProgressCard(
+            title: 'Water consumed',
             value: '$totalWater ml',
             icon: Icons.water_drop,
+            color: Colors.blue,
           ),
-          SummaryCard(
-            title: 'Meal Calories',
+          ProgressCard(
+            title: 'Meal calories',
             value: '$totalCalories kcal',
             icon: Icons.local_fire_department,
+            color: Colors.deepOrange,
           ),
           const SizedBox(height: 20),
-          ElevatedButton.icon(
+          OutlinedButton.icon(
             onPressed: loadProgress,
             icon: const Icon(Icons.refresh),
             label: const Text('Refresh Progress'),
@@ -1325,9 +1570,89 @@ class _ProgressScreenState extends State<ProgressScreen> {
   }
 }
 
+class ProgressCard extends StatelessWidget {
+  final String title;
+  final String value;
+  final IconData icon;
+  final Color color;
+
+  const ProgressCard({
+    super.key,
+    required this.title,
+    required this.value,
+    required this.icon,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: ListTile(
+        contentPadding: const EdgeInsets.all(12),
+        leading: CircleAvatar(
+          backgroundColor: color.withAlpha(25),
+          child: Icon(icon, color: color),
+        ),
+        title: Text(title),
+        subtitle: Text(
+          value,
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+      ),
+    );
+  }
+}
+
+// Empty list message
+
+class EmptyMessage extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String message;
+
+  const EmptyMessage({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.message,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: 20,
+          vertical: 30,
+        ),
+        child: Column(
+          children: [
+            Icon(icon, size: 42, color: Colors.grey),
+            const SizedBox(height: 12),
+            Text(
+              title,
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.grey),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 // Settings screen
 
-class SettingsScreen extends StatelessWidget {
+class SettingsScreen extends StatefulWidget {
   final ThemeMode themeMode;
   final Function(ThemeMode) onThemeChanged;
 
@@ -1338,41 +1663,90 @@ class SettingsScreen extends StatelessWidget {
   });
 
   @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  late ThemeMode selectedTheme;
+
+  @override
+  void initState() {
+    super.initState();
+    selectedTheme = widget.themeMode;
+  }
+
+  void changeTheme(ThemeMode value) {
+    setState(() {
+      selectedTheme = value;
+    });
+
+    widget.onThemeChanged(value);
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(
+        title: const Text('Settings'),
+      ),
       body: ListView(
+        padding: const EdgeInsets.all(16),
         children: [
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text(
-              'Appearance',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          Text(
+            'Appearance',
+            style: Theme.of(context).textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.bold,
             ),
           ),
-          RadioListTile<ThemeMode>(
-            title: const Text('System Default'),
-            value: ThemeMode.system,
-            groupValue: themeMode,
-            onChanged: (value) {
-              if (value != null) onThemeChanged(value);
-            },
+          const SizedBox(height: 6),
+          const Text('Choose how FitTracker looks on your device.'),
+          const SizedBox(height: 16),
+          Card(
+            child: Column(
+              children: [
+                RadioListTile<ThemeMode>(
+                  secondary: const Icon(Icons.brightness_auto),
+                  title: const Text('System Default'),
+                  subtitle: const Text('Follow device settings'),
+                  value: ThemeMode.system,
+                  groupValue: selectedTheme,
+                  onChanged: (value) {
+                    if (value != null) changeTheme(value);
+                  },
+                ),
+                const Divider(height: 1),
+                RadioListTile<ThemeMode>(
+                  secondary: const Icon(Icons.light_mode_outlined),
+                  title: const Text('Light Mode'),
+                  value: ThemeMode.light,
+                  groupValue: selectedTheme,
+                  onChanged: (value) {
+                    if (value != null) changeTheme(value);
+                  },
+                ),
+                const Divider(height: 1),
+                RadioListTile<ThemeMode>(
+                  secondary: const Icon(Icons.dark_mode_outlined),
+                  title: const Text('Dark Mode'),
+                  value: ThemeMode.dark,
+                  groupValue: selectedTheme,
+                  onChanged: (value) {
+                    if (value != null) changeTheme(value);
+                  },
+                ),
+              ],
+            ),
           ),
-          RadioListTile<ThemeMode>(
-            title: const Text('Light Mode'),
-            value: ThemeMode.light,
-            groupValue: themeMode,
-            onChanged: (value) {
-              if (value != null) onThemeChanged(value);
-            },
-          ),
-          RadioListTile<ThemeMode>(
-            title: const Text('Dark Mode'),
-            value: ThemeMode.dark,
-            groupValue: themeMode,
-            onChanged: (value) {
-              if (value != null) onThemeChanged(value);
-            },
+          const SizedBox(height: 24),
+          const Card(
+            child: ListTile(
+              leading: Icon(
+                Icons.fitness_center,
+                color: Colors.green,
+              ),
+              title: Text('FitTracker'),
+              subtitle: Text('Personal Fitness Tracking Application'),
+            ),
           ),
         ],
       ),

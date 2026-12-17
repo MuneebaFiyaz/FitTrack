@@ -1,4 +1,6 @@
 
+import 'dart:convert';
+
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 
@@ -23,7 +25,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE activities (
@@ -50,17 +52,17 @@ class DatabaseHelper {
             createdAt TEXT NOT NULL
           )
         ''');
+
+        await _createSyncQueue(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await db.execute(
             "ALTER TABLE activities ADD COLUMN createdAt TEXT NOT NULL DEFAULT ''",
           );
-
           await db.execute(
             "ALTER TABLE water ADD COLUMN createdAt TEXT NOT NULL DEFAULT ''",
           );
-
           await db.execute(
             "ALTER TABLE meals ADD COLUMN createdAt TEXT NOT NULL DEFAULT ''",
           );
@@ -71,11 +73,43 @@ class DatabaseHelper {
           await db.update('water', {'createdAt': now});
           await db.update('meals', {'createdAt': now});
         }
+
+        if (oldVersion < 3) {
+          await _createSyncQueue(db);
+        }
       },
     );
   }
 
-  // Get the start and end of a selected day.
+  Future<void> _createSyncQueue(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE sync_queue (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        collectionName TEXT NOT NULL,
+        recordId INTEGER NOT NULL,
+        operation TEXT NOT NULL,
+        payload TEXT,
+        createdAt TEXT NOT NULL
+      )
+    ''');
+  }
+
+  Future<void> _addSyncItem(
+      DatabaseExecutor db,
+      String collectionName,
+      int recordId,
+      String operation,
+      Map<String, dynamic>? payload,
+      ) async {
+    await db.insert('sync_queue', {
+      'collectionName': collectionName,
+      'recordId': recordId,
+      'operation': operation,
+      'payload': payload == null ? null : jsonEncode(payload),
+      'createdAt': DateTime.now().toIso8601String(),
+    });
+  }
+
   List<String> _getDateRange(DateTime date) {
     final start = DateTime(date.year, date.month, date.day);
     final end = start.add(const Duration(days: 1));
@@ -87,13 +121,23 @@ class DatabaseHelper {
   }
 
   // Activities
+
   Future<int> insertActivity(Map<String, dynamic> activity) async {
     final db = await database;
 
-    final newActivity = Map<String, dynamic>.from(activity);
-    newActivity['createdAt'] = DateTime.now().toIso8601String();
+    return await db.transaction((txn) async {
+      final newActivity = Map<String, dynamic>.from(activity);
+      newActivity['createdAt'] = DateTime.now().toIso8601String();
 
-    return await db.insert('activities', newActivity);
+      final id = await txn.insert('activities', newActivity);
+      newActivity['id'] = id;
+
+      await _addSyncItem(
+        txn, 'activities', id, 'set', newActivity,
+      );
+
+      return id;
+    });
   }
 
   Future<List<Map<String, dynamic>>> getActivities() async {
@@ -102,7 +146,8 @@ class DatabaseHelper {
   }
 
   Future<List<Map<String, dynamic>>> getActivitiesForDate(
-      DateTime date) async {
+      DateTime date,
+      ) async {
     final db = await database;
     final range = _getDateRange(date);
 
@@ -115,34 +160,76 @@ class DatabaseHelper {
   }
 
   Future<int> updateActivity(
-      int id, Map<String, dynamic> activity) async {
+      int id,
+      Map<String, dynamic> activity,
+      ) async {
     final db = await database;
 
-    return await db.update(
-      'activities',
-      activity,
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    return await db.transaction((txn) async {
+      final result = await txn.update(
+        'activities',
+        activity,
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+
+      if (result > 0) {
+        final rows = await txn.query(
+          'activities',
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+
+        if (rows.isNotEmpty) {
+          await _addSyncItem(
+            txn, 'activities', id, 'set', rows.first,
+          );
+        }
+      }
+
+      return result;
+    });
   }
 
   Future<int> deleteActivity(int id) async {
     final db = await database;
 
-    return await db.delete(
-      'activities',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    return await db.transaction((txn) async {
+      final result = await txn.delete(
+        'activities',
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+
+      if (result > 0) {
+        await _addSyncItem(
+          txn, 'activities', id, 'delete', null,
+        );
+      }
+
+      return result;
+    });
   }
 
   // Water
+
   Future<int> insertWater(int amount) async {
     final db = await database;
 
-    return await db.insert('water', {
-      'amount': amount,
-      'createdAt': DateTime.now().toIso8601String(),
+    return await db.transaction((txn) async {
+      final Map<String, dynamic> newWater = {
+        'amount': amount,
+        'createdAt': DateTime.now().toIso8601String(),
+      };
+
+      final id = await txn.insert('water', newWater);
+      newWater['id'] = id;
+
+      await _addSyncItem(
+        txn, 'water', id, 'set', newWater,
+      );
+
+      return id;
     });
   }
 
@@ -152,7 +239,8 @@ class DatabaseHelper {
   }
 
   Future<List<Map<String, dynamic>>> getWaterForDate(
-      DateTime date) async {
+      DateTime date,
+      ) async {
     final db = await database;
     final range = _getDateRange(date);
 
@@ -167,21 +255,41 @@ class DatabaseHelper {
   Future<int> deleteWater(int id) async {
     final db = await database;
 
-    return await db.delete(
-      'water',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    return await db.transaction((txn) async {
+      final result = await txn.delete(
+        'water',
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+
+      if (result > 0) {
+        await _addSyncItem(
+          txn, 'water', id, 'delete', null,
+        );
+      }
+
+      return result;
+    });
   }
 
   // Meals
+
   Future<int> insertMeal(Map<String, dynamic> meal) async {
     final db = await database;
 
-    final newMeal = Map<String, dynamic>.from(meal);
-    newMeal['createdAt'] = DateTime.now().toIso8601String();
+    return await db.transaction((txn) async {
+      final newMeal = Map<String, dynamic>.from(meal);
+      newMeal['createdAt'] = DateTime.now().toIso8601String();
 
-    return await db.insert('meals', newMeal);
+      final id = await txn.insert('meals', newMeal);
+      newMeal['id'] = id;
+
+      await _addSyncItem(
+        txn, 'meals', id, 'set', newMeal,
+      );
+
+      return id;
+    });
   }
 
   Future<List<Map<String, dynamic>>> getMeals() async {
@@ -190,7 +298,8 @@ class DatabaseHelper {
   }
 
   Future<List<Map<String, dynamic>>> getMealsForDate(
-      DateTime date) async {
+      DateTime date,
+      ) async {
     final db = await database;
     final range = _getDateRange(date);
 
@@ -203,24 +312,85 @@ class DatabaseHelper {
   }
 
   Future<int> updateMeal(
-      int id, Map<String, dynamic> meal) async {
+      int id,
+      Map<String, dynamic> meal,
+      ) async {
     final db = await database;
 
-    return await db.update(
-      'meals',
-      meal,
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    return await db.transaction((txn) async {
+      final result = await txn.update(
+        'meals',
+        meal,
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+
+      if (result > 0) {
+        final rows = await txn.query(
+          'meals',
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+
+        if (rows.isNotEmpty) {
+          await _addSyncItem(
+            txn, 'meals', id, 'set', rows.first,
+          );
+        }
+      }
+
+      return result;
+    });
   }
 
   Future<int> deleteMeal(int id) async {
     final db = await database;
 
+    return await db.transaction((txn) async {
+      final result = await txn.delete(
+        'meals',
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+
+      if (result > 0) {
+        await _addSyncItem(
+          txn, 'meals', id, 'delete', null,
+        );
+      }
+
+      return result;
+    });
+  }
+
+  // Sync queue
+
+  Future<List<Map<String, dynamic>>> getPendingSyncItems() async {
+    final db = await database;
+
+    return await db.query(
+      'sync_queue',
+      orderBy: 'id ASC',
+    );
+  }
+
+  Future<int> removeSyncItem(int id) async {
+    final db = await database;
+
     return await db.delete(
-      'meals',
+      'sync_queue',
       where: 'id = ?',
       whereArgs: [id],
     );
+  }
+
+  Future<int> getPendingSyncCount() async {
+    final db = await database;
+
+    final result = await db.rawQuery(
+      'SELECT COUNT(*) AS total FROM sync_queue',
+    );
+
+    return Sqflite.firstIntValue(result) ?? 0;
   }
 }

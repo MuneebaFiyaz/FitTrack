@@ -3,9 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fittrack/main.dart';
 
 void main() {
-  testWidgets('FitTrack app opens', (WidgetTester tester) async {
-    await tester.pumpWidget(const FitTrackApp());
+  testWidgets('FitTracker app opens', (WidgetTester tester) async {
+    await tester.pumpWidget(const FitTrackerApp());
 
-    expect(find.text('FitTrack'), findsWidgets);
+    expect(find.text('FitTracker'), findsWidgets);
   });
 }
