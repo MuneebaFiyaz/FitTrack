@@ -364,7 +364,6 @@ class DatabaseHelper {
   }
 
   // Sync queue
-
   Future<List<Map<String, dynamic>>> getPendingSyncItems() async {
     final db = await database;
 

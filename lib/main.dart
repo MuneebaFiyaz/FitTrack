@@ -1,4 +1,4 @@
-
+import 'package:in_app_notification/in_app_notification.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -29,15 +29,37 @@ Future<void> main() async {
 // In-app notification
 
 void showCrudNotification(BuildContext context, String message) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
+  final isError = message.toLowerCase().contains('unable') ||
+      message.toLowerCase().contains('valid');
+
+  InAppNotification.show(
+    context: context,
+    child: Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isError ? Colors.red.shade700 : Colors.green.shade700,
+        borderRadius: BorderRadius.circular(12),
       ),
-    );
+      child: Row(
+        children: [
+          Icon(
+            isError ? Icons.error_outline : Icons.check_circle_outline,
+            color: Colors.white,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 // Main application
@@ -60,24 +82,26 @@ class _FitTrackerAppState extends State<FitTrackerApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'FitTracker',
-      themeMode: themeMode,
-      theme: ThemeData(
-        brightness: Brightness.light,
-        colorSchemeSeed: Colors.green,
-        scaffoldBackgroundColor: const Color(0xFFF5F7F2),
-        useMaterial3: true,
-      ),
-      darkTheme: ThemeData(
-        brightness: Brightness.dark,
-        colorSchemeSeed: Colors.green,
-        useMaterial3: true,
-      ),
-      home: MainScreen(
+    return InAppNotification(
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'FitTracker',
         themeMode: themeMode,
-        onThemeChanged: changeTheme,
+        theme: ThemeData(
+          brightness: Brightness.light,
+          colorSchemeSeed: Colors.green,
+          scaffoldBackgroundColor: const Color(0xFFF5F7F2),
+          useMaterial3: true,
+        ),
+        darkTheme: ThemeData(
+          brightness: Brightness.dark,
+          colorSchemeSeed: Colors.green,
+          useMaterial3: true,
+        ),
+        home: MainScreen(
+          themeMode: themeMode,
+          onThemeChanged: changeTheme,
+        ),
       ),
     );
   }
@@ -99,16 +123,29 @@ class MainScreen extends StatefulWidget {
   State<MainScreen> createState() => _MainScreenState();
 }
 
+
 class _MainScreenState extends State<MainScreen> {
   int selectedIndex = 0;
 
-  final List<Widget> screens = [
-    const DashboardScreen(),
-    const ActivitiesScreen(),
-    const WaterScreen(),
-    const MealsScreen(),
-    const ProgressScreen(),
-  ];
+  // Keys used to refresh Dashboard and Progress
+  final dashboardKey = GlobalKey<_DashboardScreenState>();
+  final progressKey = GlobalKey<_ProgressScreenState>();
+
+  late final List<Widget> screens;
+
+  @override
+  void initState() {
+    super.initState();
+
+    screens = [
+      DashboardScreen(key: dashboardKey),
+      const ActivitiesScreen(),
+      const WaterScreen(),
+      const MealsScreen(),
+      ProgressScreen(key: progressKey),
+    ];
+  }
+
 
   final List<String> titles = [
     'FitTracker',
@@ -155,6 +192,12 @@ class _MainScreenState extends State<MainScreen> {
           setState(() {
             selectedIndex = index;
           });
+
+          if (index == 0) {
+            dashboardKey.currentState?.loadDashboard();
+          } else if (index == 4) {
+            progressKey.currentState?.loadProgress();
+          }
         },
         destinations: const [
           NavigationDestination(
@@ -696,11 +739,14 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
 
       if (!mounted) return;
 
+      final name = result['name'];
+      final duration = result['duration'];
+
       showCrudNotification(
         context,
         index == null
-            ? 'Activity added successfully.'
-            : 'Activity updated successfully.',
+            ? 'Activity added successfully!\n$name • $duration minutes'
+            : 'Activity updated successfully!\n$name • $duration minutes',
       );
     } catch (e) {
       debugPrint('Activity save error: $e');
@@ -713,7 +759,10 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
 
   Future<void> deleteActivity(int index) async {
     try {
-      final id = activities[index]['id'] as int;
+      final activity = activities[index];
+      final id = activity['id'] as int;
+      final name = activity['name'];
+      final duration = activity['duration'];
 
       await DatabaseHelper.instance.deleteActivity(id);
       await SyncService.instance.syncPendingChanges();
@@ -724,7 +773,10 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
 
       if (!mounted) return;
 
-      showCrudNotification(context, 'Activity deleted successfully.');
+      showCrudNotification(
+        context,
+        'Activity deleted successfully!\n$name • $duration minutes',
+      );
     } catch (e) {
       if (!mounted) return;
 
@@ -1018,7 +1070,10 @@ class _WaterScreenState extends State<WaterScreen> {
 
       if (!mounted) return;
 
-      showCrudNotification(context, 'Water entry added successfully.');
+      showCrudNotification(
+        context,
+        'Water entry added successfully!\n$amount ml recorded',
+      );
     } catch (e) {
       if (!mounted) return;
 
@@ -1028,7 +1083,9 @@ class _WaterScreenState extends State<WaterScreen> {
 
   Future<void> deleteWater(int index) async {
     try {
-      final id = waterEntries[index]['id'] as int;
+      final water = waterEntries[index];
+      final id = water['id'] as int;
+      final amount = water['amount'];
 
       await DatabaseHelper.instance.deleteWater(id);
       await SyncService.instance.syncPendingChanges();
@@ -1039,7 +1096,10 @@ class _WaterScreenState extends State<WaterScreen> {
 
       if (!mounted) return;
 
-      showCrudNotification(context, 'Water entry deleted successfully.');
+      showCrudNotification(
+        context,
+        'Water entry deleted successfully!\n$amount ml removed',
+      );
     } catch (e) {
       if (!mounted) return;
 
@@ -1274,11 +1334,14 @@ class _MealsScreenState extends State<MealsScreen> {
 
       if (!mounted) return;
 
+      final name = result['name'];
+      final calories = result['calories'];
+
       showCrudNotification(
         context,
         index == null
-            ? 'Meal added successfully.'
-            : 'Meal updated successfully.',
+            ? 'Meal added successfully!\n$name • $calories kcal'
+            : 'Meal updated successfully!\n$name • $calories kcal',
       );
     } catch (e) {
       debugPrint('Meal save error: $e');
@@ -1291,7 +1354,10 @@ class _MealsScreenState extends State<MealsScreen> {
 
   Future<void> deleteMeal(int index) async {
     try {
-      final id = meals[index]['id'] as int;
+      final meal = meals[index];
+      final id = meal['id'] as int;
+      final name = meal['name'];
+      final calories = meal['calories'];
 
       await DatabaseHelper.instance.deleteMeal(id);
       await SyncService.instance.syncPendingChanges();
@@ -1302,14 +1368,16 @@ class _MealsScreenState extends State<MealsScreen> {
 
       if (!mounted) return;
 
-      showCrudNotification(context, 'Meal deleted successfully.');
+      showCrudNotification(
+        context,
+        'Meal deleted successfully!\n$name • $calories kcal',
+      );
     } catch (e) {
       if (!mounted) return;
 
       showCrudNotification(context, 'Unable to delete meal.');
     }
   }
-
   @override
   Widget build(BuildContext context) {
     final progress = (totalCalories / 500).clamp(0.0, 1.0);
@@ -1834,6 +1902,7 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
+
 class _SettingsScreenState extends State<SettingsScreen> {
   late ThemeMode selectedTheme;
 
@@ -1870,39 +1939,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const Text('Choose how FitTracker looks on your device.'),
           const SizedBox(height: 16),
           Card(
-            child: Column(
-              children: [
-                RadioListTile<ThemeMode>(
-                  secondary: const Icon(Icons.brightness_auto),
-                  title: const Text('System Default'),
-                  subtitle: const Text('Follow device settings'),
-                  value: ThemeMode.system,
-                  groupValue: selectedTheme,
-                  onChanged: (value) {
-                    if (value != null) changeTheme(value);
-                  },
-                ),
-                const Divider(height: 1),
-                RadioListTile<ThemeMode>(
-                  secondary: const Icon(Icons.light_mode_outlined),
-                  title: const Text('Light Mode'),
-                  value: ThemeMode.light,
-                  groupValue: selectedTheme,
-                  onChanged: (value) {
-                    if (value != null) changeTheme(value);
-                  },
-                ),
-                const Divider(height: 1),
-                RadioListTile<ThemeMode>(
-                  secondary: const Icon(Icons.dark_mode_outlined),
-                  title: const Text('Dark Mode'),
-                  value: ThemeMode.dark,
-                  groupValue: selectedTheme,
-                  onChanged: (value) {
-                    if (value != null) changeTheme(value);
-                  },
-                ),
-              ],
+            child: RadioGroup<ThemeMode>(
+              groupValue: selectedTheme,
+              onChanged: (ThemeMode? value) {
+                if (value != null) {
+                  changeTheme(value);
+                }
+              },
+              child: Column(
+                children: [
+                  RadioListTile<ThemeMode>(
+                    secondary: const Icon(Icons.brightness_auto),
+                    title: const Text('System Default'),
+                    subtitle: const Text('Follow device settings'),
+                    value: ThemeMode.system,
+                  ),
+                  const Divider(height: 1),
+                  RadioListTile<ThemeMode>(
+                    secondary: const Icon(Icons.light_mode_outlined),
+                    title: const Text('Light Mode'),
+                    value: ThemeMode.light,
+                  ),
+                  const Divider(height: 1),
+                  RadioListTile<ThemeMode>(
+                    secondary: const Icon(Icons.dark_mode_outlined),
+                    title: const Text('Dark Mode'),
+                    value: ThemeMode.dark,
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 24),
@@ -1921,3 +1986,4 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 }
+
