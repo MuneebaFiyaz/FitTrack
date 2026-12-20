@@ -249,6 +249,38 @@ class DatabaseHelper {
     );
   }
 
+  Future<int> updateWater(
+      int id,
+      Map<String, dynamic> water,
+      ) async {
+    final db = await database;
+
+    return await db.transaction((txn) async {
+      final result = await txn.update(
+        'water',
+        water,
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+
+      if (result > 0) {
+        final rows = await txn.query(
+          'water',
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+
+        if (rows.isNotEmpty) {
+          await _addSyncItem(
+            txn, 'water', id, 'set', rows.first,
+          );
+        }
+      }
+
+      return result;
+    });
+  }
+
   Future<int> deleteWater(int id) async {
     final db = await database;
 

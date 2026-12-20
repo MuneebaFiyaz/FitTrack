@@ -1,5 +1,7 @@
-import 'dart:convert';
 
+import 'dart:convert';
+import 'dart:async';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
@@ -12,6 +14,25 @@ class SyncService {
   SyncService._init();
 
   bool _isSyncing = false;
+
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
+
+  void startListeningForConnectivity() {
+    if (_connectivitySubscription != null) {
+      return;
+    }
+
+    _connectivitySubscription =
+        Connectivity().onConnectivityChanged.listen((results) {
+          final hasConnection = results.any(
+                (result) => result != ConnectivityResult.none,
+          );
+
+          if (hasConnection) {
+            syncPendingChanges();
+          }
+        });
+  }
 
   Future<void> syncPendingChanges() async {
     if (_isSyncing) {
@@ -50,8 +71,7 @@ class SyncService {
               .doc(recordId);
 
           if (operation == 'set') {
-            final payload =
-            jsonDecode(item['payload'] as String);
+            final payload = jsonDecode(item['payload'] as String);
 
             await document.set(
               Map<String, dynamic>.from(payload),
